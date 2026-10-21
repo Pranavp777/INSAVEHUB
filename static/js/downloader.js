@@ -189,6 +189,58 @@
     let selectedFormat = "1080p";
     let downloadTimer = null;
 
+    const carouselSection = document.getElementById("resCarouselSection");
+    const carouselGrid = document.getElementById("resCarouselGrid");
+    const carouselCountBadge = document.getElementById("resCarouselCountBadge");
+    const carouselToolbar = document.getElementById("resCarouselToolbar");
+    const carouselToolbarTitle = document.getElementById("resCarouselToolbarTitle");
+    const carouselToolbarSub = document.getElementById("resCarouselToolbarSub");
+    const downloadAllZipBtn = document.getElementById("resDownloadAllZipBtn");
+    const downloadAllZipBtnText = document.getElementById("resDownloadAllZipBtnText");
+    const carouselNoticeBox = document.getElementById("resCarouselNoticeBox");
+
+    function renderCarouselNotice(type, msg) {
+      if (!carouselNoticeBox) return;
+      carouselNoticeBox.hidden = false;
+      carouselNoticeBox.className =
+        type === "error"
+          ? "glass-alert glass-alert-danger"
+          : type === "warning"
+          ? "glass-alert glass-alert-warning"
+          : "glass-alert glass-alert-info";
+      carouselNoticeBox.textContent = msg;
+    }
+
+    function hideCarouselNotice() {
+      if (carouselNoticeBox) {
+        carouselNoticeBox.hidden = true;
+        carouselNoticeBox.textContent = "";
+      }
+    }
+
+    async function getJSZip() {
+      if (window.JSZip) return window.JSZip;
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "/static/js/vendor/jszip.min.js";
+        script.onload = () => {
+          if (window.JSZip) resolve(window.JSZip);
+          else reject(new Error("JSZip unavailable"));
+        };
+        script.onerror = () => {
+          const cdnScript = document.createElement("script");
+          cdnScript.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+          cdnScript.onload = () => {
+            if (window.JSZip) resolve(window.JSZip);
+            else reject(new Error("JSZip CDN unavailable"));
+          };
+          cdnScript.onerror = () => reject(new Error("Failed to load ZIP library."));
+          document.head.appendChild(cdnScript);
+        };
+        document.head.appendChild(script);
+      });
+    }
+
     let activeButtonLabel = submitBtn ? submitBtn.textContent.trim() : "Preview & Download";
     let currentDownloadData = null;
     let currentAccessData = null;
@@ -448,7 +500,7 @@
       }
     }
 
-    function startDirectDownloadWithProgress(executeUrl) {
+    function startDirectDownloadWithProgress(executeUrl, customFilename, customThumb) {
       if (!executeUrl || isDownloading) return;
       isDownloading = true;
 
@@ -456,18 +508,24 @@
       if (progressWrap) progressWrap.hidden = false;
       if (progressLabel) progressLabel.textContent = "CONNECTING TO STREAM...";
 
-      const cleanFilename = (currentDownloadData && (currentDownloadData.media_title || currentDownloadData.shortcode)) || "instagram_media";
-      const fileExt = selectedFormat === "audio" ? ".mp3" : (currentPreviewState.isImage ? ".jpg" : ".mp4");
-      const fullFilename = cleanFilename.replace(/[^\w.-]/g, "_") + fileExt;
+      let fullFilename;
+      if (customFilename) {
+        fullFilename = customFilename;
+      } else {
+        const cleanFilename = (currentDownloadData && (currentDownloadData.media_title || currentDownloadData.shortcode)) || "instagram_media";
+        const fileExt = selectedFormat === "audio" ? ".mp3" : (currentPreviewState.isImage ? ".jpg" : ".mp4");
+        fullFilename = cleanFilename.replace(/[^\w.-]/g, "_") + fileExt;
+      }
 
       if (progressFilename) progressFilename.textContent = fullFilename;
       if (progressSubinfo) {
         const qualityLabel = selectedFormat === "audio" ? "Audio (320kbps)" : (currentDownloadData && currentDownloadData.resolution ? currentDownloadData.resolution : "1080p Full HD");
         progressSubinfo.textContent = `${qualityLabel} • No Watermark`;
       }
+      const thumbSrc = customThumb || currentPreviewState.thumbnailUrl;
       if (progressThumb) {
-        if (currentPreviewState.thumbnailUrl) {
-          progressThumb.src = currentPreviewState.thumbnailUrl;
+        if (thumbSrc) {
+          progressThumb.src = thumbSrc;
           progressThumb.hidden = false;
         } else {
           progressThumb.hidden = true;
@@ -493,14 +551,17 @@
 
         // Trigger the direct media attachment download
         let finalUrl = executeUrl;
-        if (selectedFormat === "audio") {
-          finalUrl += (finalUrl.includes("?") ? "&" : "?") + "format=audio";
-        } else if (selectedFormat !== "1080p") {
-          finalUrl += (finalUrl.includes("?") ? "&" : "?") + "quality=" + selectedFormat;
+        if (!customFilename) {
+          if (selectedFormat === "audio") {
+            finalUrl += (finalUrl.includes("?") ? "&" : "?") + "format=audio";
+          } else if (selectedFormat !== "1080p") {
+            finalUrl += (finalUrl.includes("?") ? "&" : "?") + "quality=" + selectedFormat;
+          }
         }
 
         const link = document.createElement("a");
         link.href = finalUrl;
+        link.setAttribute("download", fullFilename);
         link.style.display = "none";
         document.body.appendChild(link);
         link.click();
@@ -519,8 +580,8 @@
               completedSubinfo.textContent = `${qualityLabel} • Saved to Downloads`;
             }
             if (completedThumb) {
-              if (currentPreviewState.thumbnailUrl) {
-                completedThumb.src = currentPreviewState.thumbnailUrl;
+              if (thumbSrc) {
+                completedThumb.src = thumbSrc;
                 completedThumb.hidden = false;
               } else {
                 completedThumb.hidden = true;
@@ -543,6 +604,346 @@
           );
         } catch (_e) {}
         startDirectDownloadWithProgress(currentDownloadData.execute_url);
+      });
+    }
+
+    function switchToCarouselItemPreview(item, dl) {
+      const isVideo = item.is_video;
+      const isImage = !isVideo;
+      const previewStreamUrl = item.preview_url || item.thumbnail_url || "";
+
+      currentPreviewState = {
+        isVideo,
+        isImage,
+        previewUrl: previewStreamUrl,
+        directMediaUrl: item.direct_media_url || "",
+        thumbnailUrl: item.thumbnail_url || "",
+      };
+
+      const setText = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val || "-";
+      };
+
+      setText("resPreviewAspect", item.resolution);
+      setText("resResolution", item.resolution);
+      setText("resMediaFormat", item.is_video ? "MP4 Video Stream" : "JPEG Original Photo");
+      setText("resContentType", item.is_video ? "INSTAGRAM VIDEO" : "INSTAGRAM PHOTO");
+      setText("resDuration", item.is_video ? "00:15 (HD)" : "Static Image");
+
+      if (actionBtn) {
+        actionBtn.href = item.download_url;
+        actionBtn.textContent = `Download Item ${item.index} (${item.filename})`;
+      }
+
+      if (previewContainer) {
+        previewContainer.classList.remove("is-playing");
+        if (item.thumbnail_url) {
+          previewContainer.style.backgroundImage = `linear-gradient(180deg, rgba(5, 12, 32, 0.35) 0%, rgba(5, 12, 32, 0.72) 100%), url("${item.thumbnail_url}")`;
+          previewContainer.style.backgroundSize = "cover";
+          previewContainer.style.backgroundPosition = "center";
+        }
+      }
+
+      if (isVideo) {
+        if (imagePreview) {
+          imagePreview.hidden = true;
+          imagePreview.removeAttribute("src");
+        }
+        if (videoPlayer) {
+          videoPlayer.pause();
+          videoPlayer.hidden = false;
+          if (item.thumbnail_url) videoPlayer.poster = item.thumbnail_url;
+          else videoPlayer.removeAttribute("poster");
+          videoPlayer.src = previewStreamUrl;
+          videoPlayer.load();
+        }
+        if (playOverlayBtn) playOverlayBtn.hidden = false;
+        if (previewToggleBtn) {
+          previewToggleBtn.hidden = false;
+          previewToggleBtn.textContent = "Preview Video";
+        }
+        setText("resPreviewStatusBadge", "LIVE PREVIEW");
+      } else {
+        if (videoPlayer) {
+          videoPlayer.pause();
+          videoPlayer.hidden = true;
+          videoPlayer.removeAttribute("src");
+        }
+        if (imagePreview) {
+          imagePreview.hidden = false;
+          imagePreview.src = previewStreamUrl || item.thumbnail_url;
+        }
+        if (playOverlayBtn) playOverlayBtn.hidden = true;
+        if (previewToggleBtn) {
+          previewToggleBtn.hidden = false;
+          previewToggleBtn.textContent = "Preview Photo";
+        }
+        setText("resPreviewStatusBadge", "HD PHOTO");
+      }
+
+      if (previewContainer) {
+        previewContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+
+    function populateCarousel(dl) {
+      if (!carouselSection || !carouselGrid) return;
+      const isCarousel = Boolean(dl.is_carousel && dl.media_items && dl.media_items.length > 1);
+
+      if (!isCarousel) {
+        carouselSection.hidden = true;
+        carouselGrid.innerHTML = "";
+        hideCarouselNotice();
+        return;
+      }
+
+      carouselSection.hidden = false;
+      hideCarouselNotice();
+
+      const items = dl.media_items;
+      if (carouselCountBadge) {
+        carouselCountBadge.textContent = `${items.length} Items Detected`;
+      }
+      if (carouselToolbarTitle) {
+        carouselToolbarTitle.textContent = "Package All Items";
+      }
+      if (carouselToolbarSub) {
+        carouselToolbarSub.textContent = `Download all ${items.length} photos & videos into a single ZIP archive`;
+      }
+      if (downloadAllZipBtnText) {
+        downloadAllZipBtnText.textContent = `Download All (${items.length} Items ZIP)`;
+      }
+      if (downloadAllZipBtn) {
+        downloadAllZipBtn.disabled = false;
+      }
+
+      carouselGrid.innerHTML = "";
+      items.forEach((item, idx) => {
+        const card = document.createElement("div");
+        card.className = "ios-carousel-card" + (idx === 0 ? " is-active" : "");
+        card.setAttribute("data-item-index", String(item.index));
+
+        const thumbWrap = document.createElement("div");
+        thumbWrap.className = "ios-carousel-card-thumb";
+        thumbWrap.setAttribute("role", "button");
+        thumbWrap.setAttribute("tabindex", "0");
+        thumbWrap.setAttribute("aria-label", `Preview slide ${item.index} of ${items.length}`);
+
+        const typeBadge = document.createElement("span");
+        typeBadge.className = "ios-carousel-card-type " + (item.is_video ? "type-video" : "type-photo");
+        typeBadge.innerHTML = item.is_video
+          ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg> <span>VIDEO</span>`
+          : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg> <span>PHOTO</span>`;
+
+        const idxBadge = document.createElement("span");
+        idxBadge.className = "ios-carousel-card-idx";
+        idxBadge.textContent = `${item.index} of ${items.length}`;
+
+        const img = document.createElement("img");
+        img.alt = `Slide ${item.index}`;
+        img.loading = "lazy";
+        img.src = item.thumbnail_url || item.preview_url || "";
+        img.referrerPolicy = "no-referrer";
+        img.onerror = () => {
+          if (item.thumbnail_url && img.src !== item.thumbnail_url) {
+            img.src = item.thumbnail_url;
+          }
+        };
+
+        const playBadge = document.createElement("div");
+        playBadge.className = "ios-carousel-card-play";
+        playBadge.innerHTML = item.is_video
+          ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="#FFFFFF"><polygon points="8,5 19,12 8,19"></polygon></svg>`
+          : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>`;
+
+        thumbWrap.appendChild(typeBadge);
+        thumbWrap.appendChild(idxBadge);
+        thumbWrap.appendChild(img);
+        thumbWrap.appendChild(playBadge);
+
+        const activateItem = () => {
+          carouselGrid.querySelectorAll(".ios-carousel-card").forEach((c) => c.classList.remove("is-active"));
+          card.classList.add("is-active");
+          switchToCarouselItemPreview(item, dl);
+        };
+        thumbWrap.addEventListener("click", activateItem);
+        thumbWrap.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            activateItem();
+          }
+        });
+
+        const cardBody = document.createElement("div");
+        cardBody.className = "ios-carousel-card-body";
+
+        const cardMeta = document.createElement("div");
+        cardMeta.className = "ios-carousel-card-meta";
+
+        const fn = document.createElement("div");
+        fn.className = "ios-carousel-card-filename";
+        fn.textContent = item.filename;
+
+        const res = document.createElement("div");
+        res.className = "ios-carousel-card-res";
+        res.textContent = item.resolution;
+
+        cardMeta.appendChild(fn);
+        cardMeta.appendChild(res);
+
+        const dlBtn = document.createElement("a");
+        dlBtn.className = "btn-carousel-single-dl";
+        dlBtn.href = item.download_url;
+        dlBtn.setAttribute("download", item.filename);
+        dlBtn.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Download</span>
+        `;
+        dlBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          startDirectDownloadWithProgress(item.download_url, item.filename, item.thumbnail_url);
+        });
+
+        cardBody.appendChild(cardMeta);
+        cardBody.appendChild(dlBtn);
+
+        card.appendChild(thumbWrap);
+        card.appendChild(cardBody);
+        carouselGrid.appendChild(card);
+      });
+    }
+
+    async function handleDownloadAllZip() {
+      if (!currentDownloadData || !currentDownloadData.media_items || isDownloading) return;
+      const dl = currentDownloadData;
+      const items = dl.media_items;
+      if (!items || items.length <= 1) return;
+
+      if (downloadAllZipBtn) downloadAllZipBtn.disabled = true;
+      hideCarouselNotice();
+
+      let JSZipLib;
+      try {
+        if (downloadAllZipBtnText) downloadAllZipBtnText.textContent = "Preparing download...";
+        JSZipLib = await getJSZip();
+      } catch (err) {
+        if (dl.zip_url || dl.execute_url) {
+          window.location.href = dl.zip_url || `${dl.execute_url}?zip=1`;
+        }
+        if (downloadAllZipBtn) downloadAllZipBtn.disabled = false;
+        if (downloadAllZipBtnText) downloadAllZipBtnText.textContent = `Download All (${items.length} Items ZIP)`;
+        return;
+      }
+
+      const zip = new JSZipLib();
+      const failedItems = [];
+      let succeededCount = 0;
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (downloadAllZipBtnText) {
+          downloadAllZipBtnText.textContent = `Downloading ${i + 1} of ${items.length} (${item.filename})...`;
+        }
+        try {
+          const res = await fetch(item.download_url, {
+            headers: {
+              "X-Requested-With": "XMLHttpRequest",
+            },
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const blob = await res.blob();
+          zip.file(item.filename, blob);
+          succeededCount++;
+        } catch (fetchErr) {
+          failedItems.push(item.filename);
+        }
+      }
+
+      if (succeededCount === 0) {
+        renderCarouselNotice(
+          "error",
+          "Unable to download carousel media files. Please try downloading items individually or re-analyze the link."
+        );
+        if (downloadAllZipBtn) downloadAllZipBtn.disabled = false;
+        if (downloadAllZipBtnText) {
+          downloadAllZipBtnText.textContent = `Download All (${items.length} Items ZIP)`;
+        }
+        return;
+      }
+
+      if (downloadAllZipBtnText) {
+        downloadAllZipBtnText.textContent = "Packaging ZIP archive...";
+      }
+
+      try {
+        const zipBlob = await zip.generateAsync(
+          {
+            type: "blob",
+            compression: "STORE",
+          },
+          (meta) => {
+            if (downloadAllZipBtnText) {
+              downloadAllZipBtnText.textContent = `Packaging ZIP (${Math.round(meta.percent)}%)...`;
+            }
+          }
+        );
+
+        const safeCode = (dl.shortcode || "media").replace(/[^\w-]/g, "_");
+        const zipFilename = `instagram_${safeCode}_carousel.zip`;
+        const blobUrl = URL.createObjectURL(zipBlob);
+
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = zipFilename;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(() => {
+          if (link.parentNode) link.parentNode.removeChild(link);
+          URL.revokeObjectURL(blobUrl);
+        }, 15000);
+
+        if (downloadAllZipBtnText) {
+          downloadAllZipBtnText.textContent = "Download Complete!";
+        }
+
+        if (failedItems.length > 0) {
+          renderCarouselNotice(
+            "warning",
+            `Notice: ${failedItems.length} item (${failedItems.join(", ")}) could not be retrieved. The remaining ${succeededCount} items were successfully packaged into your ZIP.`
+          );
+        } else {
+          renderCarouselNotice(
+            "info",
+            `All ${succeededCount} media items were packaged into ZIP and downloaded successfully.`
+          );
+        }
+      } catch (zipErr) {
+        renderCarouselNotice(
+          "error",
+          "An error occurred while packaging the ZIP archive. Please download items individually."
+        );
+      } finally {
+        setTimeout(() => {
+          if (downloadAllZipBtn) downloadAllZipBtn.disabled = false;
+          if (downloadAllZipBtnText) {
+            downloadAllZipBtnText.textContent = `Download All (${items.length} Items ZIP)`;
+          }
+        }, 3000);
+      }
+    }
+
+    if (downloadAllZipBtn) {
+      downloadAllZipBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        handleDownloadAllZip();
       });
     }
 
@@ -792,6 +1193,7 @@
         setText("resPreviewStatusBadge", "JSON MANIFEST");
       }
 
+      populateCarousel(dl);
       updateActionButtonsForAccess();
       resultPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }

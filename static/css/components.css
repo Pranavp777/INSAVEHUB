@@ -1922,3 +1922,346 @@
     gap: var(--space-4);
   }
 }
+
+/* ==========================================================================
+   iOS MULTI-MEDIA CAROUSEL PREVIEW GRID & COMPACT DOWNLOAD TOOLBAR
+   ========================================================================== */
+
+.ios-carousel-section {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ios-carousel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ios-carousel-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ios-carousel-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(59, 130, 246, 0.08);
+  color: var(--light-blue);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+}
+
+.ios-carousel-title {
+  font-family: var(--font-sans);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.ios-carousel-tip {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+/* Responsive iOS Carousel Grid */
+.ios-carousel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+  width: 100%;
+}
+
+.ios-carousel-card {
+  background: #FFFFFF;
+  border: 1.5px solid var(--border-hairline);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition: all var(--duration-fast) var(--ease-standard);
+  position: relative;
+}
+
+.ios-carousel-card:hover {
+  border-color: rgba(59, 130, 246, 0.45);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -4px rgba(37, 99, 235, 0.12);
+}
+
+.ios-carousel-card.is-active {
+  border-color: var(--light-blue);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25), 0 10px 24px -4px rgba(37, 99, 235, 0.15);
+}
+
+.ios-carousel-card-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: #0B1329;
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ios-carousel-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--duration-normal) var(--ease-standard);
+}
+
+.ios-carousel-card-thumb:hover img {
+  transform: scale(1.05);
+}
+
+/* Card Badges */
+.ios-carousel-card-type {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #FFFFFF;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ios-carousel-card-type.type-video {
+  background: rgba(37, 99, 235, 0.85);
+}
+
+.ios-carousel-card-idx {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #FFFFFF;
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.ios-carousel-card-play {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.7);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #FFFFFF;
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  transition: all var(--duration-fast) ease;
+  pointer-events: none;
+}
+
+.ios-carousel-card-thumb:hover .ios-carousel-card-play {
+  transform: scale(1.1);
+  background: rgba(37, 99, 235, 0.88);
+}
+
+/* Card Body & Info */
+.ios-carousel-card-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #F8FAFC;
+  border-top: 1px solid var(--border-hairline);
+  flex: 1;
+  justify-content: space-between;
+}
+
+.ios-carousel-card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.ios-carousel-card-filename {
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-carousel-card-res {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+/* Individual Download Button */
+.btn-carousel-single-dl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: #FFFFFF;
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all var(--duration-fast) ease;
+}
+
+.btn-carousel-single-dl:hover {
+  background: #EFF6FF;
+  border-color: rgba(59, 130, 246, 0.35);
+  color: var(--light-blue);
+}
+
+/* Compact Carousel Download Toolbar */
+.ios-carousel-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 20px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(239, 246, 255, 0.95) 0%, rgba(245, 243, 255, 0.95) 100%);
+  border: 1px solid rgba(191, 219, 254, 0.7);
+  box-shadow: 0 4px 18px rgba(37, 99, 235, 0.06);
+}
+
+.ios-carousel-toolbar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ios-carousel-toolbar-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ios-carousel-toolbar-sub {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.ios-carousel-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-download-all-zip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 24px;
+  border-radius: var(--radius-pill);
+  background: var(--gradient-ios-primary);
+  color: #FFFFFF;
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  box-shadow: var(--glow-button);
+  transition: all var(--duration-fast) var(--ease-standard);
+  white-space: nowrap;
+}
+
+.btn-download-all-zip:hover:not(:disabled) {
+  background: var(--gradient-ios-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -2px rgba(37, 99, 235, 0.4);
+}
+
+.btn-download-all-zip:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Mobile Responsiveness for Carousel */
+@media (max-width: 640px) {
+  .ios-carousel-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .ios-carousel-card-body {
+    padding: 8px 10px;
+  }
+
+  .btn-carousel-single-dl {
+    min-height: 42px;
+    font-size: 0.8rem;
+  }
+
+  .ios-carousel-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+    padding: 14px;
+  }
+
+  .ios-carousel-toolbar-actions {
+    width: 100%;
+  }
+
+  .btn-download-all-zip {
+    width: 100%;
+    min-height: 46px;
+  }
+}
+
+@media (max-width: 380px) {
+  .ios-carousel-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -16,6 +16,7 @@ from apps.downloads.services import (
     analyze_instagram_url,
     authorize_and_complete_download,
     build_download_artifact_payload,
+    build_download_zip_payload,
     ensure_default_tools,
 )
 
@@ -38,6 +39,40 @@ def _serialize_download_dict(download: Download) -> dict:
     else:
         duration_label = "Static Image"
 
+    raw_carousel = meta.get("carousel_items") or meta.get("media_items") or []
+    is_carousel = bool(isinstance(raw_carousel, list) and len(raw_carousel) > 1)
+
+    media_items = []
+    if isinstance(raw_carousel, list):
+        for idx, item in enumerate(raw_carousel, start=1):
+            ext = (item.get("ext") or "jpg").lower()
+            is_vid = bool(item.get("is_video") or ext == "mp4")
+            w = item.get("width") or 1080
+            h = item.get("height") or (1920 if is_vid else 1350)
+            item_filename = f"instagram_{idx:02d}.{ext}"
+            item_exec = f"{execute_url}?item={idx}"
+            item_prev = f"{execute_url}?item={idx}&preview=1"
+            item_thumb = (
+                item.get("thumbnail_url")
+                or (item.get("url") if not is_vid else "")
+                or meta.get("thumbnail_url")
+                or ""
+            )
+            media_items.append({
+                "index": idx,
+                "type": "video" if is_vid else "image",
+                "is_video": is_vid,
+                "ext": ext,
+                "filename": item_filename,
+                "resolution": f"{w}x{h}",
+                "width": w,
+                "height": h,
+                "preview_url": item_prev,
+                "download_url": item_exec,
+                "thumbnail_url": item_thumb,
+                "direct_media_url": item.get("url") or "",
+            })
+
     return {
         "id": str(download.id),
         "shortcode": download.shortcode,
@@ -56,6 +91,10 @@ def _serialize_download_dict(download: Download) -> dict:
         "status": download.status,
         "execute_url": execute_url,
         "preview_url": preview_url,
+        "zip_url": f"{execute_url}?zip=1" if is_carousel else "",
+        "is_carousel": is_carousel,
+        "carousel_count": len(media_items) if is_carousel else 1,
+        "media_items": media_items,
         "ad_gate_url": "",
         "initial_ad_gate_url": "",
     }
@@ -241,7 +280,12 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
     Supports inline preview streaming when ?preview=1 is passed, and serves direct
     unhindered media file downloads without deceptive ad gates or countdown delays.
     """
-    if request.GET.get("preview") == "1":
+    is_preview = request.GET.get("preview") == "1"
+    is_zip = request.GET.get("zip") == "1"
+    raw_item = request.GET.get("item")
+    item_index = int(raw_item) if raw_item and raw_item.isdigit() else None
+
+    if is_preview:
         actor_q = _build_actor_filter(request)
         preview_download = (
             Download.objects.select_related("tool")
@@ -252,7 +296,10 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
         if preview_download is None:
             return HttpResponse("Preview token not found.", status=404)
         try:
-            payload_bytes, mime_type, filename = build_download_artifact_payload(preview_download)
+            payload_bytes, mime_type, filename = build_download_artifact_payload(
+                preview_download,
+                item_index=item_index,
+            )
         except Exception as exc:
             return HttpResponse(
                 f"Preview stream is currently unavailable: {exc}",
@@ -263,6 +310,7 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
         response["Content-Disposition"] = f'inline; filename="{filename}"'
         response["Content-Length"] = str(len(payload_bytes))
         response["Accept-Ranges"] = "bytes"
+        response["Access-Control-Allow-Origin"] = "*"
         return response
 
     authorized, download, _ad_session, message = authorize_and_complete_download(
@@ -292,7 +340,7 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
         )
 
     assert download is not None
-    if is_json_request(request) and request.GET.get("Check") == "1":
+    if is_json_request(request) and (request.GET.get("check") == "1" or request.GET.get("Check") == "1"):
         access_summary = get_user_access_summary(request)
         return JsonResponse(
             {
@@ -304,7 +352,13 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
         )
 
     try:
-        payload_bytes, mime_type, filename = build_download_artifact_payload(download)
+        if is_zip:
+            payload_bytes, mime_type, filename = build_download_zip_payload(download)
+        else:
+            payload_bytes, mime_type, filename = build_download_artifact_payload(
+                download,
+                item_index=item_index,
+            )
     except Exception as exc:
         if is_json_request(request):
             return JsonResponse(
@@ -324,6 +378,8 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
     response = HttpResponse(payload_bytes, content_type=mime_type)
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response["Content-Length"] = str(len(payload_bytes))
+    response["Access-Control-Allow-Origin"] = "*"
+    response["Access-Control-Expose-Headers"] = "Content-Disposition, Content-Length"
     return response
 
 

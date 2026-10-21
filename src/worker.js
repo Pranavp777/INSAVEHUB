@@ -89,20 +89,43 @@ export async function extractInstagramMediaEdge(shortcode) {
           const videoVersions = product.video_versions || [];
           const imgCandidates = product.image_versions2?.candidates || [];
           const carouselRaw = product.carousel_media || [];
+          const carouselItems = [];
+          if (Array.isArray(carouselRaw)) {
+            for (let idx = 0; idx < carouselRaw.length; idx++) {
+              const slide = carouselRaw[idx];
+              const sVids = slide.video_versions || [];
+              const sImgs = slide.image_versions2?.candidates || [];
+              if (sVids.length > 0 && sVids[0].url) {
+                carouselItems.push({
+                  index: idx + 1,
+                  url: sVids[0].url,
+                  ext: "mp4",
+                  is_video: true,
+                  thumbnail_url: sImgs[0]?.url || "",
+                  width: Number(sVids[0].width || slide.original_width || 1080),
+                  height: Number(sVids[0].height || slide.original_height || 1920),
+                });
+              } else if (sImgs.length > 0 && sImgs[0].url) {
+                carouselItems.push({
+                  index: idx + 1,
+                  url: sImgs[0].url,
+                  ext: "jpg",
+                  is_video: false,
+                  thumbnail_url: sImgs[0].url,
+                  width: Number(sImgs[0].width || slide.original_width || 1080),
+                  height: Number(sImgs[0].height || slide.original_height || 1350),
+                });
+              }
+            }
+          }
 
           let isVideo = videoVersions.length > 0;
           let directUrl = "";
           if (videoVersions.length > 0 && videoVersions[0].url) {
             directUrl = videoVersions[0].url;
-          } else if (carouselRaw.length > 0) {
-            const firstSlide = carouselRaw[0];
-            if (firstSlide.video_versions?.length > 0) {
-              directUrl = firstSlide.video_versions[0].url;
-              isVideo = true;
-            } else if (firstSlide.image_versions2?.candidates?.length > 0) {
-              directUrl = firstSlide.image_versions2.candidates[0].url;
-              isVideo = false;
-            }
+          } else if (carouselItems.length > 0) {
+            directUrl = carouselItems[0].url;
+            isVideo = carouselItems[0].is_video;
           } else if (imgCandidates.length > 0 && imgCandidates[0].url) {
             directUrl = imgCandidates[0].url;
             isVideo = false;
@@ -132,7 +155,8 @@ export async function extractInstagramMediaEdge(shortcode) {
               media_title: cleanTitle,
               ext: isVideo ? "mp4" : "jpg",
               is_video: isVideo,
-              carousel_count: carouselRaw.length || 1,
+              carousel_count: carouselItems.length || carouselRaw.length || 1,
+              carousel_items: carouselItems,
             };
           }
         }
@@ -168,7 +192,34 @@ export async function extractInstagramMediaEdge(shortcode) {
         payload?.data?.xdt_shortcode_media || payload?.data?.shortcode_media;
       if (!media) continue;
       const isVideo = Boolean(media.is_video);
-      const directUrl = isVideo ? media.video_url : media.display_url;
+      let directUrl = isVideo ? media.video_url : media.display_url;
+
+      const carouselItems = [];
+      if (media.edge_sidecar_to_children?.edges) {
+        const edges = media.edge_sidecar_to_children.edges;
+        for (let idx = 0; idx < edges.length; idx++) {
+          const node = edges[idx]?.node || {};
+          const nodeVid = Boolean(node.is_video);
+          const nodeResources = node.display_resources || [];
+          const nodeImg = nodeResources[nodeResources.length - 1]?.src || node.display_url || "";
+          const nodeUrl = nodeVid ? node.video_url : nodeImg;
+          if (nodeUrl) {
+            carouselItems.push({
+              index: idx + 1,
+              url: nodeUrl,
+              ext: nodeVid ? "mp4" : "jpg",
+              is_video: nodeVid,
+              thumbnail_url: nodeImg,
+              width: Number(node.dimensions?.width || 1080),
+              height: Number(node.dimensions?.height || 1080),
+            });
+            if (!directUrl) {
+              directUrl = nodeUrl;
+            }
+          }
+        }
+      }
+
       if (!directUrl) continue;
       const owner = media.owner?.username || "instagram_creator";
       return {
@@ -180,7 +231,8 @@ export async function extractInstagramMediaEdge(shortcode) {
         media_title: `Instagram ${isVideo ? "Video" : "Post"} [${shortcode}]`,
         ext: isVideo ? "mp4" : "jpg",
         is_video: isVideo,
-        carousel_count: 1,
+        carousel_count: carouselItems.length || 1,
+        carousel_items: carouselItems,
       };
     } catch (_e) {
       // Continue
@@ -302,12 +354,38 @@ export async function handleAnalyzeRequest(request) {
     );
   }
 
+  const carouselItems = extracted.carousel_items || [];
+  const isCarousel = carouselItems.length > 1;
+
   const token = encodeToken({
     u: extracted.direct_media_url,
     s: shortcode,
     e: extracted.ext,
     c: contentType,
+    items: carouselItems,
   });
+
+  const mediaItems = [];
+  for (let idx = 0; idx < carouselItems.length; idx++) {
+    const it = carouselItems[idx];
+    const itExt = it.ext || "jpg";
+    const itIsVid = Boolean(it.is_video || itExt === "mp4");
+    const itNum = idx + 1;
+    mediaItems.push({
+      index: itNum,
+      type: itIsVid ? "video" : "image",
+      is_video: itIsVid,
+      ext: itExt,
+      filename: `instagram_${String(itNum).padStart(2, "0")}.${itExt}`,
+      resolution: `${it.width || 1080}x${it.height || 1080}`,
+      width: it.width || 1080,
+      height: it.height || 1080,
+      preview_url: `/downloads/execute/${token}/?item=${itNum}&preview=1`,
+      download_url: `/downloads/execute/${token}/?item=${itNum}`,
+      thumbnail_url: it.thumbnail_url || (itIsVid ? "" : it.url) || extracted.thumbnail_url || "",
+      direct_media_url: it.url || "",
+    });
+  }
 
   const isVideo = extracted.is_video;
   const orientation =
@@ -341,6 +419,8 @@ export async function handleAnalyzeRequest(request) {
         thumbnail_url: extracted.thumbnail_url,
         ext: extracted.ext,
         is_video: isVideo,
+        carousel_count: mediaItems.length || 1,
+        carousel_items: carouselItems,
         video_codec: isVideo ? "AVC1 / H.264 + AAC" : "Original sRGB JPEG",
         aspect_ratio: `${extracted.width}x${extracted.height}`,
         shortcode,
@@ -348,6 +428,10 @@ export async function handleAnalyzeRequest(request) {
       status: "ready",
       execute_url: `/downloads/execute/${token}/`,
       preview_url: `/downloads/execute/${token}/?preview=1`,
+      zip_url: isCarousel ? `/downloads/execute/${token}/?zip=1` : "",
+      is_carousel: isCarousel,
+      carousel_count: mediaItems.length || 1,
+      media_items: mediaItems,
       ad_gate_url: "",
       initial_ad_gate_url: "",
     },
@@ -432,11 +516,16 @@ export async function handleExecuteDownload(token, request = null) {
 
   let isPreview = false;
   let rangeHeader = null;
+  let itemIndex = null;
   if (request) {
     try {
       const reqUrl = new URL(request.url);
       isPreview = reqUrl.searchParams.get("preview") === "1";
       rangeHeader = request.headers.get("Range");
+      const rawItem = reqUrl.searchParams.get("item");
+      if (rawItem && /^\d+$/.test(rawItem)) {
+        itemIndex = parseInt(rawItem, 10);
+      }
     } catch (_e) {
       isPreview = false;
     }
@@ -446,6 +535,14 @@ export async function handleExecuteDownload(token, request = null) {
   const shortcode = (decoded.s || "media").replace(/[^A-Za-z0-9_-]/g, "");
   let ext = decoded.e === "jpg" ? "jpg" : "mp4";
   const contentType = decoded.c || "reel";
+
+  if (itemIndex && Array.isArray(decoded.items) && itemIndex >= 1 && itemIndex <= decoded.items.length) {
+    const sel = decoded.items[itemIndex - 1];
+    if (sel && sel.url) {
+      directUrl = sel.url;
+      ext = sel.ext || ext;
+    }
+  }
 
   if (!isSafeCdnUrl(directUrl)) {
     const refreshed = await extractInstagramMediaEdge(shortcode);
@@ -486,7 +583,9 @@ export async function handleExecuteDownload(token, request = null) {
   }
 
   const mime = ext === "jpg" ? "image/jpeg" : "video/mp4";
-  const filename = `insave-${contentType}-${shortcode}.${ext}`;
+  const filename = itemIndex
+    ? `instagram_${String(itemIndex).padStart(2, "0")}.${ext}`
+    : `insave-${contentType}-${shortcode}.${ext}`;
   const disposition = isPreview ? `inline; filename="${filename}"` : `attachment; filename="${filename}"`;
 
   const respHeaders = new Headers({
@@ -494,6 +593,8 @@ export async function handleExecuteDownload(token, request = null) {
     "Content-Disposition": disposition,
     "Accept-Ranges": "bytes",
     "Cache-Control": "no-store",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Expose-Headers": "Content-Disposition, Content-Length",
   });
   if (!isPreview) {
     respHeaders.append("Set-Cookie", "insave_first_dl=1; Path=/; Max-Age=86400; SameSite=Lax");
