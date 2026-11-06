@@ -183,8 +183,20 @@ def validate_and_parse_instagram_url(
             "Only standard HTTP/HTTPS Instagram URLs are supported.",
         )
 
+    if parsed.username or parsed.password:
+        raise InstagramURLValidationError(
+            "invalid_url",
+            "URLs containing embedded credentials or userinfo are not permitted.",
+        )
+
+    if parsed.port and parsed.port not in (80, 443):
+        raise InstagramURLValidationError(
+            "invalid_port",
+            "URLs with non-standard port numbers are not permitted.",
+        )
+
     host = (parsed.hostname or "").lower()
-    if host not in ALLOWED_HOSTS:
+    if not host or host not in ALLOWED_HOSTS:
         raise InstagramURLValidationError(
             "unsupported_domain",
             "Only public URLs from instagram.com or instagr.am are supported.",

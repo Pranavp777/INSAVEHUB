@@ -150,6 +150,7 @@
     if (!form) return;
 
     const urlInput = document.getElementById("instagramUrlInput");
+    const clearBtn = document.getElementById("clearInputBtn");
     const toolInput = document.getElementById("instagramToolSlug");
     const urlLabel = document.getElementById("instagramUrlLabel");
     const submitBtn = document.getElementById("analyzeSubmitBtn");
@@ -291,7 +292,31 @@
       });
     });
 
-    // 2. One-Click Clipboard Paste Button
+    // 2. One-Click Clipboard Paste & Clear Buttons
+    function updateClearButtonVisibility() {
+      if (!clearBtn || !urlInput) return;
+      if (urlInput.value && urlInput.value.trim().length > 0) {
+        clearBtn.hidden = false;
+      } else {
+        clearBtn.hidden = true;
+      }
+    }
+
+    if (urlInput) {
+      urlInput.addEventListener("input", updateClearButtonVisibility);
+      urlInput.addEventListener("change", updateClearButtonVisibility);
+      updateClearButtonVisibility();
+    }
+
+    if (clearBtn && urlInput) {
+      clearBtn.addEventListener("click", () => {
+        urlInput.value = "";
+        clearBtn.hidden = true;
+        urlInput.focus();
+        hideError();
+      });
+    }
+
     if (pasteBtn && urlInput) {
       pasteBtn.addEventListener("click", async () => {
         if (navigator.clipboard && navigator.clipboard.readText) {
@@ -299,6 +324,7 @@
             const clipText = await navigator.clipboard.readText();
             if (clipText && clipText.trim()) {
               urlInput.value = clipText.trim();
+              updateClearButtonVisibility();
               urlInput.focus();
               hideError();
             }
@@ -344,8 +370,14 @@
       });
     }
 
+    let downloadAbortController = null;
+
     if (progressCancelBtn) {
       progressCancelBtn.addEventListener("click", () => {
+        if (downloadAbortController) {
+          downloadAbortController.abort();
+          downloadAbortController = null;
+        }
         if (downloadTimer) clearInterval(downloadTimer);
         isDownloading = false;
         if (progressWrap) progressWrap.hidden = true;
@@ -500,7 +532,7 @@
       }
     }
 
-    function startDirectDownloadWithProgress(executeUrl, customFilename, customThumb) {
+    async function startDirectDownloadWithProgress(executeUrl, customFilename, customThumb) {
       if (!executeUrl || isDownloading) return;
       isDownloading = true;
 
@@ -520,7 +552,7 @@
       if (progressFilename) progressFilename.textContent = fullFilename;
       if (progressSubinfo) {
         const qualityLabel = selectedFormat === "audio" ? "Audio (320kbps)" : (currentDownloadData && currentDownloadData.resolution ? currentDownloadData.resolution : "1080p Full HD");
-        progressSubinfo.textContent = `${qualityLabel} • No Watermark`;
+        progressSubinfo.textContent = `${qualityLabel} • Direct Stream`;
       }
       const thumbSrc = customThumb || currentPreviewState.thumbnailUrl;
       if (progressThumb) {
@@ -532,52 +564,101 @@
         }
       }
 
-      setCircleProgress(15);
+      setCircleProgress(5);
 
-      let pct = 15;
-      if (downloadTimer) clearInterval(downloadTimer);
-      downloadTimer = setInterval(() => {
-        pct = Math.min(94, pct + Math.floor(Math.random() * 16) + 10);
-        setCircleProgress(pct);
-        if (progressLabel) {
-          progressLabel.textContent = pct < 50 ? "STREAMING DATA..." : "VERIFYING SIGNATURE...";
+      let finalUrl = executeUrl;
+      if (!customFilename) {
+        if (selectedFormat === "audio") {
+          finalUrl += (finalUrl.includes("?") ? "&" : "?") + "format=audio";
+        } else if (selectedFormat !== "1080p") {
+          finalUrl += (finalUrl.includes("?") ? "&" : "?") + "quality=" + selectedFormat;
         }
-      }, 110);
+      }
 
-      setTimeout(() => {
-        clearInterval(downloadTimer);
-        setCircleProgress(100);
-        if (progressLabel) progressLabel.textContent = "DOWNLOAD COMPLETE";
+      downloadAbortController = new AbortController();
 
-        // Trigger the direct media attachment download
-        let finalUrl = executeUrl;
-        if (!customFilename) {
-          if (selectedFormat === "audio") {
-            finalUrl += (finalUrl.includes("?") ? "&" : "?") + "format=audio";
-          } else if (selectedFormat !== "1080p") {
-            finalUrl += (finalUrl.includes("?") ? "&" : "?") + "quality=" + selectedFormat;
+      try {
+        const response = await fetch(finalUrl, {
+          signal: downloadAbortController.signal,
+          headers: {
+            "X-Requested-With": "XMLHttpRequest",
+          },
+        });
+
+        if (!response.ok) {
+          if (response.status === 429) {
+            throw new Error("Download rate limit reached. Please wait a moment before downloading again.");
+          } else if (response.status === 502 || response.status === 404) {
+            throw new Error("Instagram media stream expired or unavailable. Please re-analyze the link.");
+          } else {
+            throw new Error(`Download stream error (HTTP ${response.status}). Please try again.`);
           }
         }
 
+        const contentLengthHeader = response.headers.get("Content-Length");
+        const totalBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : 0;
+        let receivedBytes = 0;
+        let chunks = [];
+
+        if (response.body && response.body.getReader) {
+          const reader = response.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            receivedBytes += value.length;
+
+            if (totalBytes > 0) {
+              const pct = Math.min(99, Math.round((receivedBytes / totalBytes) * 100));
+              setCircleProgress(pct);
+              if (progressLabel) {
+                const mbLoaded = (receivedBytes / (1024 * 1024)).toFixed(1);
+                const mbTotal = (totalBytes / (1024 * 1024)).toFixed(1);
+                progressLabel.textContent = `STREAMING DATA (${mbLoaded} / ${mbTotal} MB)...`;
+              }
+            } else {
+              const mbLoaded = (receivedBytes / (1024 * 1024)).toFixed(1);
+              if (progressLabel) progressLabel.textContent = `RECEIVING DATA (${mbLoaded} MB)...`;
+              setCircleProgress(Math.min(95, 15 + Math.floor(receivedBytes / 50000)));
+            }
+          }
+        } else {
+          setCircleProgress(50);
+          if (progressLabel) progressLabel.textContent = "BUFFERING MEDIA STREAM...";
+          const blobData = await response.blob();
+          chunks = [blobData];
+        }
+
+        setCircleProgress(100);
+        if (progressLabel) progressLabel.textContent = "DOWNLOAD COMPLETE";
+
+        const contentType = response.headers.get("Content-Type") || (currentPreviewState.isImage ? "image/jpeg" : "video/mp4");
+        const blob = chunks[0] instanceof Blob ? chunks[0] : new Blob(chunks, { type: contentType });
+        const blobUrl = URL.createObjectURL(blob);
+
         const link = document.createElement("a");
-        link.href = finalUrl;
+        link.href = blobUrl;
         link.setAttribute("download", fullFilename);
         link.style.display = "none";
         document.body.appendChild(link);
         link.click();
+
         setTimeout(() => {
           if (link.parentNode) link.parentNode.removeChild(link);
-        }, 1000);
+          URL.revokeObjectURL(blobUrl);
+        }, 15000);
 
         setTimeout(() => {
           isDownloading = false;
+          downloadAbortController = null;
           if (progressWrap) progressWrap.hidden = true;
           if (completedCard) {
             completedCard.hidden = false;
             if (completedFilename) completedFilename.textContent = fullFilename;
             if (completedSubinfo) {
+              const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
               const qualityLabel = selectedFormat === "audio" ? "Audio Track" : (currentDownloadData && currentDownloadData.resolution ? currentDownloadData.resolution : "1080p Full HD");
-              completedSubinfo.textContent = `${qualityLabel} • Saved to Downloads`;
+              completedSubinfo.textContent = `${qualityLabel} • ${sizeMb} MB • Saved to Downloads`;
             }
             if (completedThumb) {
               if (thumbSrc) {
@@ -590,7 +671,20 @@
             completedCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
           }
         }, 650);
-      }, 700);
+
+      } catch (err) {
+        if (err.name === "AbortError") {
+          isDownloading = false;
+          downloadAbortController = null;
+          if (progressWrap) progressWrap.hidden = true;
+          return;
+        }
+
+        isDownloading = false;
+        downloadAbortController = null;
+        if (progressWrap) progressWrap.hidden = true;
+        renderError(err.message || "Failed to download media file. Please re-analyze the link.");
+      }
     }
 
     if (actionBtn) {

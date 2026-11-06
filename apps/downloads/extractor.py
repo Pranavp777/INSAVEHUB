@@ -9,10 +9,12 @@ Reels (/reel/), Videos (/tv/), Carousels, Images, and Public Profiles:
 4. OpenGraph & Web Profile API fallback for public posts and HD profile avatars.
 """
 import html
+import ipaddress
 import json
 import logging
 import os
 import re
+import socket
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -27,6 +29,23 @@ ALLOWED_CDN_HOST_SUFFIXES = (
     "fbcdn.net",
     "instagram.com",
 )
+
+
+def is_private_or_restricted_ip(ip_str: str) -> bool:
+    """Verify whether an IP address is private, loopback, link-local, reserved, or cloud metadata."""
+    try:
+        ip = ipaddress.ip_address(ip_str.strip())
+        return (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+            or ip_str.strip() == "169.254.169.254"
+        )
+    except ValueError:
+        return True
 
 
 def is_running_tests() -> bool:
@@ -62,18 +81,49 @@ def _get_requests_kwargs(timeout: Optional[int] = None) -> Dict[str, Any]:
     return kwargs
 
 
-def is_safe_cdn_url(url: str) -> bool:
-    """Verify that a direct media URL points to an authentic Instagram/Meta CDN host."""
+def is_safe_cdn_url(url: str, check_dns: bool = True) -> bool:
+    """
+    Verify that a direct media URL points to an authentic Instagram/Meta CDN host
+    and does not resolve to private, loopback, or cloud metadata addresses (SSRF protection).
+    """
     if not url or not url.startswith(("https://", "http://")):
         return False
     try:
         parsed = urlparse(url)
-        host = (parsed.hostname or "").lower()
-        return any(
+        if parsed.username or parsed.password:
+            return False
+        if parsed.port and parsed.port not in (80, 443):
+            return False
+        host = (parsed.hostname or "").lower().strip()
+        if not host:
+            return False
+        # Reject raw IP literals in CDN URLs directly
+        try:
+            ipaddress.ip_address(host)
+            return False
+        except ValueError:
+            pass
+
+        is_allowed_domain = any(
             host == suffix or host.endswith(f".{suffix}")
             for suffix in ALLOWED_CDN_HOST_SUFFIXES
         )
-    except ValueError:
+        if not is_allowed_domain:
+            return False
+
+        if check_dns and not is_running_tests():
+            try:
+                addr_info = socket.getaddrinfo(host, 443, socket.AF_UNSPEC, socket.SOCK_STREAM)
+                for item in addr_info:
+                    sockaddr = item[4]
+                    ip = sockaddr[0]
+                    if is_private_or_restricted_ip(ip):
+                        return False
+            except socket.gaierror:
+                return False
+
+        return True
+    except (ValueError, TypeError):
         return False
 
 
@@ -797,7 +847,8 @@ def extract_real_instagram_media(
 def fetch_remote_media_bytes(direct_url: str) -> Optional[Tuple[bytes, str]]:
     """
     Download the actual binary media file (.mp4 or .jpg) from Instagram's CDN.
-    Enforces INSTAGRAM_MAX_DOWNLOAD_SIZE_MB and INSTAGRAM_DOWNLOAD_STREAM_TIMEOUT.
+    Enforces SSRF prevention, validated redirects, INSTAGRAM_MAX_DOWNLOAD_SIZE_MB,
+    and INSTAGRAM_DOWNLOAD_STREAM_TIMEOUT.
     """
     if not is_safe_cdn_url(direct_url):
         return None
@@ -813,23 +864,49 @@ def fetch_remote_media_bytes(direct_url: str) -> Optional[Tuple[bytes, str]]:
     }
     req_kwargs = _get_requests_kwargs(timeout=stream_timeout)
 
-    try:
-        resp = requests.get(direct_url, headers=headers, stream=True, **req_kwargs)
-        if resp.status_code != 200:
+    curr_url = direct_url
+    max_redirects = 3
+
+    for _ in range(max_redirects + 1):
+        if not is_safe_cdn_url(curr_url):
+            return None
+        try:
+            resp = requests.get(
+                curr_url,
+                headers=headers,
+                stream=True,
+                allow_redirects=False,
+                **req_kwargs,
+            )
+            # Handle validated redirects safely
+            if resp.status_code in (301, 302, 303, 307, 308):
+                location = resp.headers.get("Location")
+                if not location:
+                    return None
+                curr_url = requests.compat.urljoin(curr_url, location)
+                continue
+
+            if resp.status_code != 200:
+                return None
+
+            content_type = resp.headers.get("Content-Type", "video/mp4").split(";")[0].strip().lower()
+            # Only allow binary media types (reject HTML error pages or scripts)
+            if not (content_type.startswith("video/") or content_type.startswith("image/") or content_type == "application/octet-stream"):
+                return None
+
+            chunks = []
+            total = 0
+            for chunk in resp.iter_content(chunk_size=65536):
+                if chunk:
+                    chunks.append(chunk)
+                    total += len(chunk)
+                    if total > max_bytes:
+                        break
+            if not chunks:
+                return None
+            return b"".join(chunks), content_type
+        except Exception as exc:
+            logger.warning("Failed to fetch remote CDN media: %s", exc)
             return None
 
-        content_type = resp.headers.get("Content-Type", "video/mp4").split(";")[0].strip()
-        chunks = []
-        total = 0
-        for chunk in resp.iter_content(chunk_size=65536):
-            if chunk:
-                chunks.append(chunk)
-                total += len(chunk)
-                if total > max_bytes:
-                    break
-        if not chunks:
-            return None
-        return b"".join(chunks), content_type
-    except Exception as exc:
-        logger.warning("Failed to fetch remote CDN media: %s", exc)
-        return None
+    return None

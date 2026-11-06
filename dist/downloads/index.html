@@ -327,7 +327,7 @@
     </div>
 
     <form id="instagramAnalyzerForm" action="/api/downloads/analyze/" method="post" novalidate>
-      <input type="hidden" name="csrfmiddlewaretoken" value="vHufWN9rLwKZM6DF955tDqJaihhkfKl4dgyw2xrYv6TplJvOMwjQ257G9gUSzjkz">
+      <input type="hidden" name="csrfmiddlewaretoken" value="0VZr9DMJTnOMmyNPXjjy9nhBVsaRVlkiCpH0EVBTCivzckUHykReUY3MTWRpYHeh">
       <div class="grid-2" style="gap: var(--space-4); margin-bottom: var(--space-4);">
         <div>
           <label for="instagramUrlInput" class="form-label">Paste Public Instagram URL</label>
@@ -364,7 +364,8 @@
           <span class="tool-badge">VIDEOS (/tv/)</span>
           <span class="tool-badge">PROFILES</span>
         </div>
-        <div style="display: flex; gap: var(--space-2);">
+        <div style="display: flex; gap: var(--space-2); align-items: center;">
+          <button type="button" id="clearInputBtn" class="btn-glass btn-sm" hidden>Clear</button>
           <button type="button" id="pasteClipboardBtn" class="btn-glass btn-sm">Paste Link</button>
           <button type="submit" id="analyzeSubmitBtn" class="btn-glass btn-primary">Preview &amp; Download</button>
         </div>

@@ -19,10 +19,73 @@ function shortcodeToMediaId(shortcode) {
   return pk.toString();
 }
 
+// In-Memory Sliding Window Rate Limiter for Edge APIs
+const EDGE_RATE_LIMITS = new Map();
+const RATE_LIMIT_WINDOW_MS = 60000; // 1 minute
+const MAX_ANALYZE_PER_MIN = 25;
+const MAX_EXECUTE_PER_MIN = 35;
+
+function checkEdgeRateLimit(clientIp, scope = "analyze") {
+  const maxLimit = scope === "analyze" ? MAX_ANALYZE_PER_MIN : MAX_EXECUTE_PER_MIN;
+  const now = Date.now();
+  const key = `${scope}:${clientIp || "anon"}`;
+  const record = EDGE_RATE_LIMITS.get(key) || { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
+
+  if (now > record.resetAt) {
+    record.count = 1;
+    record.resetAt = now + RATE_LIMIT_WINDOW_MS;
+    EDGE_RATE_LIMITS.set(key, record);
+    return { allowed: true, remaining: maxLimit - 1, retryAfter: 0 };
+  }
+
+  if (record.count >= maxLimit) {
+    const retryAfter = Math.max(1, Math.ceil((record.resetAt - now) / 1000));
+    return { allowed: false, remaining: 0, retryAfter };
+  }
+
+  record.count++;
+  EDGE_RATE_LIMITS.set(key, record);
+
+  // Self-cleaning prune when Map exceeds 3000 entries
+  if (EDGE_RATE_LIMITS.size > 3000) {
+    for (const [k, v] of EDGE_RATE_LIMITS.entries()) {
+      if (now > v.resetAt) EDGE_RATE_LIMITS.delete(k);
+    }
+  }
+  return { allowed: true, remaining: maxLimit - record.count, retryAfter: 0 };
+}
+
+function applySecurityHeaders(response) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set(
+    "Permissions-Policy",
+    "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), usb=()"
+  );
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function isSafeCdnUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
-    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== "80" && parsed.port !== "443") return false;
+
+    const host = parsed.hostname.toLowerCase().trim();
+    if (!host) return false;
+
+    // Block IP address literals directly (IPv4 & IPv6 SSRF protection)
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":")) {
+      return false;
+    }
+
     return (
       host.endsWith(".fbcdn.net") ||
       host.endsWith(".cdninstagram.com") ||
@@ -35,7 +98,8 @@ function isSafeCdnUrl(rawUrl) {
 }
 
 function encodeToken(payloadObj) {
-  const jsonStr = JSON.stringify(payloadObj);
+  const payloadWithTs = Object.assign({ ts: Date.now() }, payloadObj);
+  const jsonStr = JSON.stringify(payloadWithTs);
   const b64 = btoa(unescape(encodeURIComponent(jsonStr)));
   return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
@@ -45,7 +109,15 @@ function decodeToken(token) {
     let b64 = (token || "").replace(/-/g, "+").replace(/_/g, "/");
     while (b64.length % 4 !== 0) b64 += "=";
     const jsonStr = decodeURIComponent(escape(atob(b64)));
-    return JSON.parse(jsonStr);
+    const parsed = JSON.parse(jsonStr);
+    if (parsed && typeof parsed === "object") {
+      // Validate token expiry (max 24 hours = 86,400,000 ms)
+      if (parsed.ts && Date.now() - Number(parsed.ts) > 86400000) {
+        return null;
+      }
+      return parsed;
+    }
+    return null;
   } catch (_e) {
     return null;
   }
@@ -288,6 +360,25 @@ export async function extractInstagramMediaEdge(shortcode) {
 }
 
 export async function handleAnalyzeRequest(request) {
+  const clientIp = request.headers.get("cf-connecting-ip") || "anon";
+  const rateCheck = checkEdgeRateLimit(clientIp, "analyze");
+  if (!rateCheck.allowed) {
+    return Response.json(
+      {
+        status: "error",
+        code: "rate_limit_exceeded",
+        message: `Too many requests. Please wait ${rateCheck.retryAfter} seconds before analyzing another URL.`,
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rateCheck.retryAfter),
+          "Content-Type": "application/json",
+        },
+      }
+    );
+  }
+
   let rawUrl = "";
   try {
     const body = await request.json();
@@ -306,12 +397,40 @@ export async function handleAnalyzeRequest(request) {
     );
   }
 
+  if (rawUrl.length > 480) {
+    return Response.json(
+      { status: "error", code: "url_too_long", message: "The submitted URL exceeds maximum permissible length." },
+      { status: 400 }
+    );
+  }
+
   let parsed;
   try {
     parsed = new URL(rawUrl);
   } catch (_e) {
     return Response.json(
       { status: "error", code: "malformed_url", message: "The URL syntax could not be parsed." },
+      { status: 400 }
+    );
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return Response.json(
+      { status: "error", code: "invalid_scheme", message: "Only HTTP and HTTPS Instagram links are supported." },
+      { status: 400 }
+    );
+  }
+
+  if (parsed.username || parsed.password) {
+    return Response.json(
+      { status: "error", code: "invalid_url", message: "URLs containing embedded credentials are not permitted." },
+      { status: 400 }
+    );
+  }
+
+  if (parsed.port && parsed.port !== "80" && parsed.port !== "443") {
+    return Response.json(
+      { status: "error", code: "invalid_port", message: "URLs with non-standard ports are not permitted." },
       { status: 400 }
     );
   }
@@ -509,9 +628,26 @@ export async function handleAdComplete(request) {
 }
 
 export async function handleExecuteDownload(token, request = null) {
+  if (request) {
+    const clientIp = request.headers.get("cf-connecting-ip") || "anon";
+    const rateCheck = checkEdgeRateLimit(clientIp, "download");
+    if (!rateCheck.allowed) {
+      return new Response(
+        `Download request rate limit reached. Please wait ${rateCheck.retryAfter}s before downloading again.`,
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(rateCheck.retryAfter),
+            "Content-Type": "text/plain; charset=utf-8",
+          },
+        }
+      );
+    }
+  }
+
   const decoded = decodeToken(token);
   if (!decoded || !decoded.s) {
-    return new Response("Invalid download token.", { status: 400 });
+    return new Response("Invalid or expired download token. Please re-analyze the URL on INSTASAVE HUB.", { status: 400 });
   }
 
   let isPreview = false;
@@ -684,8 +820,29 @@ export default {
       return Response.redirect(httpsUrl.toString(), 301);
     }
 
+    if (url.pathname === "/health/" || url.pathname === "/health") {
+      return applySecurityHeaders(
+        Response.json(
+          {
+            status: "operational",
+            service: "instasave-hub",
+            edge: "cloudflare-workers",
+            timestamp: new Date().toISOString(),
+          },
+          {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-cache, no-store, must-revalidate",
+            },
+          }
+        )
+      );
+    }
+
     if (url.pathname === "/api/downloads/analyze/" && request.method === "POST") {
-      return await handleAnalyzeRequest(request);
+      const resp = await handleAnalyzeRequest(request);
+      return applySecurityHeaders(resp);
     }
 
     if (url.pathname === "/ads.txt") {
@@ -803,16 +960,19 @@ export default {
     }
 
     if (url.pathname === "/ads/access-status/" && request.method === "GET") {
-      return await handleAccessStatus(request);
+      const resp = await handleAccessStatus(request);
+      return applySecurityHeaders(resp);
     }
 
     if (url.pathname === "/ads/complete/" && request.method === "POST") {
-      return await handleAdComplete(request);
+      const resp = await handleAdComplete(request);
+      return applySecurityHeaders(resp);
     }
 
     const execMatch = url.pathname.match(/^\/downloads\/execute\/([^/]+)\/?$/);
     if (execMatch) {
-      return await handleExecuteDownload(execMatch[1], request);
+      const resp = await handleExecuteDownload(execMatch[1], request);
+      return applySecurityHeaders(resp);
     }
 
     if (url.pathname === "/auth/google/login/" || url.pathname === "/auth/google/login") {

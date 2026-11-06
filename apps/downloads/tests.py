@@ -149,3 +149,66 @@ class DownloadAndValidationTests(TestCase):
         self.assertIn("instagram_02.mp4", zip_names)
         self.assertIn("instagram_03.jpg", zip_names)
 
+    def test_ssrf_and_malicious_urls_rejected(self) -> None:
+        # 1. Reject embedded userinfo/credentials
+        resp_userinfo = self.client.post(
+            reverse("downloads:analyze_api"),
+            data=json.dumps({"url": "https://admin:secret@instagram.com/p/validcode1/"}),
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(resp_userinfo.status_code, 400)
+        self.assertEqual(resp_userinfo.json()["code"], "invalid_url")
+
+        # 2. Reject non-standard ports
+        resp_port = self.client.post(
+            reverse("downloads:analyze_api"),
+            data=json.dumps({"url": "https://instagram.com:8443/p/validcode1/"}),
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(resp_port.status_code, 400)
+        self.assertEqual(resp_port.json()["code"], "invalid_port")
+
+        # 3. Reject localhost and private IP targets
+        resp_local = self.client.post(
+            reverse("downloads:analyze_api"),
+            data=json.dumps({"url": "http://127.0.0.1/p/validcode1/"}),
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(resp_local.status_code, 400)
+        self.assertEqual(resp_local.json()["code"], "unsupported_domain")
+
+        # 4. Reject cloud metadata IP
+        resp_meta = self.client.post(
+            reverse("downloads:analyze_api"),
+            data=json.dumps({"url": "http://169.254.169.254/latest/meta-data/"}),
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(resp_meta.status_code, 400)
+        self.assertEqual(resp_meta.json()["code"], "unsupported_domain")
+
+    def test_cdn_url_ssrf_validator(self) -> None:
+        from apps.downloads.extractor import is_safe_cdn_url
+
+        # Legitimate Meta CDN
+        self.assertTrue(is_safe_cdn_url("https://scontent.cdninstagram.com/v/t51/video.mp4", check_dns=False))
+        self.assertTrue(is_safe_cdn_url("https://video.fbcdn.net/v/t1/sample.mp4", check_dns=False))
+
+        # Malicious SSRF targets
+        self.assertFalse(is_safe_cdn_url("http://169.254.169.254/latest/meta-data/", check_dns=False))
+        self.assertFalse(is_safe_cdn_url("http://127.0.0.1:8000/admin/", check_dns=False))
+        self.assertFalse(is_safe_cdn_url("https://admin:pass@cdninstagram.com/video.mp4", check_dns=False))
+        self.assertFalse(is_safe_cdn_url("https://cdninstagram.com:8080/video.mp4", check_dns=False))
+        self.assertFalse(is_safe_cdn_url("https://attacker-cdninstagram.com/video.mp4", check_dns=False))
+        self.assertFalse(is_safe_cdn_url("ftp://cdninstagram.com/video.mp4", check_dns=False))
+
+    def test_health_check_endpoint(self) -> None:
+        resp = self.client.get(reverse("core:health_check"))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["status"], "operational")
+        self.assertEqual(data["service"], "instasave-hub")
+

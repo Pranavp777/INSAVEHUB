@@ -419,7 +419,7 @@
         <!-- Large Rounded Download Input Bar -->
         <div class="analyzer-form-wrap" id="videoDownloader">
           <form id="instagramAnalyzerForm" action="/api/downloads/analyze/" method="post" novalidate>
-            <input type="hidden" name="csrfmiddlewaretoken" value="MwwOeUHLqr4OgTPDvSuqZu7CK9mgW7fju5A5kEZia1dePwHM8jINo9v8B8ZOgGeO">
+            <input type="hidden" name="csrfmiddlewaretoken" value="qJXcgA6qQQqPVkFunsbTmGBo0n0yJzoJ2dFLLSVAzL7CL6MmYtJz7hnzYRH6MViI">
             <input type="hidden" id="instagramToolSlug" name="tool_slug" value="video-downloader">
             <label for="instagramUrlInput" class="sr-only">Paste Instagram link here</label>
             <div class="analyzer-bar">
@@ -435,6 +435,13 @@
                        required aria-label="Paste Instagram link here">
               </div>
               <div class="analyzer-bar-actions">
+                <button type="button" id="clearInputBtn" class="btn-clear-link" title="Clear URL" aria-label="Clear URL" hidden>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                  <span>Clear</span>
+                </button>
                 <button type="button" id="pasteClipboardBtn" class="btn-paste-link" title="Paste URL from Clipboard">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>

@@ -508,6 +508,18 @@ def _render_without_db(dist_dir: Path) -> None:
     ads_txt_body = f"google.com, {clean_pub}, DIRECT, f08c47fec0942fa0\n"
     (dist_dir / "ads.txt").write_text(ads_txt_body, encoding="utf-8")
 
+    health_dir = dist_dir / "health"
+    health_dir.mkdir(parents=True, exist_ok=True)
+    (health_dir / "index.html").write_text(
+        json.dumps({
+            "status": "operational",
+            "service": "instasave-hub",
+            "edge": "static-assets",
+            "timestamp": "2026-01-01T00:00:00Z",
+        }),
+        encoding="utf-8",
+    )
+
     tool_sitemap_entries = "\n".join(
         f"  <url><loc>{canonical_base}/tools/{t.slug}/</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>"
         for t in tools
@@ -618,6 +630,7 @@ def main() -> None:
             ("/robots.txt", "robots.txt"),
             ("/ads.txt", "ads.txt"),
             ("/sitemap.xml", "sitemap.xml"),
+            ("/health/", "health/index.html"),
         ]
         for tool in Tool.objects.filter(is_active=True):
             routes.append((f"/tools/{tool.slug}/", f"tools/{tool.slug}/index.html"))

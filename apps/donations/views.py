@@ -39,7 +39,7 @@ def donation_index_view(request: HttpRequest) -> HttpResponse:
         request,
         "donations/index.html",
         {
-            "page_title": "Buy Us Cofee | INSTASAVE HUB",
+            "page_title": "Buy Us Coffee | INSTASAVE HUB",
             "meta_description": "Buy us a coffee to support INSTASAVE HUB.",
             "preset_amounts": preset_amounts,
             "user_donations": user_donations,
