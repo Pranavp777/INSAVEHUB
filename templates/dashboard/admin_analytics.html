@@ -8,14 +8,30 @@
         <span class="mono-label" style="color: var(--light-cyan);">PLATFORM ADMINISTRATION // TELEMETRY</span>
         <h1 style="font-size: 1.85rem; margin-top: var(--space-1);">Admin Analytics &amp; Control Surface</h1>
       </div>
-      <div style="display: flex; gap: var(--space-3);">
+      <div style="display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center;">
+        <form method="post" action="{% url 'dashboard:admin_analytics' %}" style="margin: 0;">
+          {% csrf_token %}
+          <input type="hidden" name="admin_action" value="toggle_maintenance">
+          <button type="submit" class="btn-glass btn-sm">
+            {% if server_health.maintenance_mode %}
+              Disable Maintenance Mode
+            {% else %}
+              Enable Maintenance Mode
+            {% endif %}
+          </button>
+        </form>
+        <form method="post" action="{% url 'dashboard:admin_analytics' %}" style="margin: 0;">
+          {% csrf_token %}
+          <input type="hidden" name="admin_action" value="run_cleanup">
+          <button type="submit" class="btn-glass btn-sm">Run Data Cleanup</button>
+        </form>
         <a href="/admin/" class="btn-glass btn-primary btn-sm">Open Django Model Admin</a>
         <a href="{% url 'dashboard:index' %}" class="btn-glass btn-sm">User Control Center</a>
       </div>
     </div>
   </div>
 
-  <!-- Core Analytics Grid (10 Metrics) -->
+  <!-- Core Analytics Grid -->
   <div class="grid-4" style="margin-bottom: var(--space-6);">
     <div class="glass-panel reveal-item" style="padding: var(--space-5);">
       <span class="spec-label">TOTAL USERS / ACTIVE</span>
@@ -26,22 +42,86 @@
     <div class="glass-panel reveal-item" style="padding: var(--space-5);">
       <span class="spec-label">DOWNLOADS (TOTAL / SUCCESS)</span>
       <div class="metric-value">{{ total_downloads }} / {{ successful_downloads }}</div>
-      <span class="metric-caption">Failed/Rejected Attempts: {{ failed_downloads }}</span>
+      <span class="metric-caption">24h Volume: {{ downloads_24h }} | Rejected: {{ failed_downloads }}</span>
     </div>
 
     <div class="glass-panel reveal-item" style="padding: var(--space-5);">
-      <span class="spec-label">AD COMPLETIONS / 24H ACTIVE</span>
-      <div class="metric-value">{{ ad_completions }} / {{ active_24h_sessions }}</div>
-      <span class="metric-caption">Verified Sessions / Active 24h Passes</span>
+      <span class="spec-label">24H API USAGE / BLOCKS</span>
+      <div class="metric-value">{{ attempts_24h }} / {{ rate_limit_blocks_24h }}</div>
+      <span class="metric-caption">24h Analyze Requests / Rate-Limited</span>
     </div>
 
     <div class="glass-panel reveal-item" style="padding: var(--space-5);">
-      <span class="spec-label">DONATIONS &amp; REVENUE TOTAL</span>
-      <div class="metric-value">{{ site_config.donation_currency }} {{ donation_revenue_total }}</div>
-      <span class="metric-caption">{{ completed_donations_count }} Verified of {{ total_donations_count }} Orders</span>
+      <span class="spec-label">AD PASSES &amp; DONATIONS</span>
+      <div class="metric-value">{{ active_24h_sessions }} / {{ site_config.donation_currency }} {{ donation_revenue_total }}</div>
+      <span class="metric-caption">{{ ad_completions }} Ad Passes | {{ completed_donations_count }} Orders</span>
     </div>
   </div>
 
+  <!-- Server Health & Media Type Traffic Breakdown -->
+  <div class="grid-2" style="margin-bottom: var(--space-6); align-items: start;">
+    <div class="glass-panel reveal-item" style="padding: var(--space-6);">
+      <span class="mono-label">INFRASTRUCTURE TELEMETRY</span>
+      <h2 style="font-size: 1.25rem; margin: var(--space-1) 0 var(--space-4);">Server Health &amp; Runtime</h2>
+      <div class="result-spec-grid" style="grid-template-columns: repeat(3, 1fr); margin: 0;">
+        <div class="spec-cell">
+          <span class="spec-label">DATABASE</span>
+          <span class="spec-val" style="color: {% if server_health.db_status == 'OK' %}var(--light-emerald){% else %}var(--light-rose){% endif %};">{{ server_health.db_status }}</span>
+        </div>
+        <div class="spec-cell">
+          <span class="spec-label">CACHE LAYER</span>
+          <span class="spec-val" style="color: {% if server_health.cache_status == 'OK' %}var(--light-emerald){% else %}var(--light-amber){% endif %};">{{ server_health.cache_status }}</span>
+        </div>
+        <div class="spec-cell">
+          <span class="spec-label">MAINTENANCE</span>
+          <span class="spec-val" style="color: {% if server_health.maintenance_mode %}var(--light-rose){% else %}var(--light-emerald){% endif %};">
+            {% if server_health.maintenance_mode %}PAUSED{% else %}LIVE{% endif %}
+          </span>
+        </div>
+        <div class="spec-cell">
+          <span class="spec-label">DISK FREE</span>
+          <span class="spec-val">{{ server_health.disk_free_gb }} ({{ server_health.disk_used_pct }}% used)</span>
+        </div>
+        <div class="spec-cell">
+          <span class="spec-label">EXTRACTOR (YT-DLP)</span>
+          <span class="spec-val">{{ server_health.ytdlp_version }}</span>
+        </div>
+        <div class="spec-cell">
+          <span class="spec-label">PYTHON / DJANGO</span>
+          <span class="spec-val">{{ server_health.python_version }} / {{ server_health.django_version }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass-panel reveal-item" style="padding: var(--space-6);">
+      <span class="mono-label">MEDIA CATEGORY DISTRIBUTION</span>
+      <h2 style="font-size: 1.25rem; margin: var(--space-1) 0 var(--space-4);">Downloads by Content Type</h2>
+      <div class="glass-table-wrap">
+        <table class="glass-table">
+          <thead>
+            <tr>
+              <th>Content Type</th>
+              <th>Total Processed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in content_breakdown %}
+              <tr>
+                <td style="text-transform: uppercase; font-family: var(--font-mono); font-size: 0.8rem;">{{ row.content_type }}</td>
+                <td style="font-family: var(--font-mono);">{{ row.total }}</td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="2">No downloads processed yet.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tools & Access Rules -->
   <div class="grid-2" style="margin-bottom: var(--space-6); align-items: start;">
     <!-- Popular Tools & Availability Management -->
     <div class="glass-panel reveal-item" style="padding: var(--space-6);">
@@ -98,23 +178,29 @@
         {% csrf_token %}
         <input type="hidden" name="admin_action" value="update_access_rules">
 
-        <div class="grid-2" style="gap: var(--space-4);">
+        <div class="grid-3" style="gap: var(--space-3);">
           <div class="form-group">
-            <label for="adCountdownInput" class="form-label">Ad Countdown Seconds</label>
+            <label for="adCountdownInput" class="form-label">Ad Countdown (s)</label>
             <input type="number" id="adCountdownInput" name="ad_countdown_seconds" class="glass-input"
                    value="{{ site_config.ad_countdown_seconds }}" min="5" max="300" required>
           </div>
 
           <div class="form-group">
-            <label for="freeAccessHoursInput" class="form-label">Free Access Duration (Hours)</label>
+            <label for="freeAccessHoursInput" class="form-label">24h Pass Hours</label>
             <input type="number" id="freeAccessHoursInput" name="free_access_hours" class="glass-input"
                    value="{{ site_config.free_access_hours }}" min="1" max="168" required>
+          </div>
+
+          <div class="form-group">
+            <label for="freeBeforeAdInput" class="form-label">Free Before Ad</label>
+            <input type="number" id="freeBeforeAdInput" name="free_downloads_before_ad" class="glass-input"
+                   value="{{ site_config.free_downloads_before_ad }}" min="0" max="20" required>
           </div>
         </div>
 
         <div class="form-group" style="display: flex; align-items: center; gap: var(--space-3);">
           <input type="checkbox" id="enableAdsCheck" name="enable_advertisements" {% if site_config.enable_advertisements %}checked{% endif %}>
-          <label for="enableAdsCheck" style="font-size: 0.88rem; color: var(--text-secondary);">Enable 30-Second Advertisement Gate</label>
+          <label for="enableAdsCheck" style="font-size: 0.88rem; color: var(--text-secondary);">Enable Advertisement Gate</label>
         </div>
 
         <div class="form-group" style="display: flex; align-items: center; gap: var(--space-3);">
@@ -122,12 +208,173 @@
           <label for="enableDonationsCheck" style="font-size: 0.88rem; color: var(--text-secondary);">Enable Donation Gateway</label>
         </div>
 
+        <div class="form-group" style="display: flex; align-items: center; gap: var(--space-3);">
+          <input type="checkbox" id="enableGuestDownloadsCheck" name="enable_guest_downloads" {% if site_config.enable_guest_downloads %}checked{% endif %}>
+          <label for="enableGuestDownloadsCheck" style="font-size: 0.88rem; color: var(--text-secondary);">Allow Guest (Anonymous) Downloads</label>
+        </div>
+
         <button type="submit" class="btn-glass btn-primary">Update Platform Configuration</button>
       </form>
     </div>
   </div>
 
-  <!-- Audit & Error Telemetry Logs -->
+  <!-- SEO, AdSense & Rate-Limit Policies -->
+  <div class="grid-2" style="margin-bottom: var(--space-6); align-items: start;">
+    <div class="glass-panel reveal-item" style="padding: var(--space-6);">
+      <span class="mono-label">SEO &amp; ADVERTISEMENT MANAGEMENT</span>
+      <h2 style="font-size: 1.25rem; margin: var(--space-1) 0 var(--space-4);">Site Identity, AdSense &amp; Search Console</h2>
+
+      <form method="post" action="{% url 'dashboard:admin_analytics' %}">
+        {% csrf_token %}
+        <input type="hidden" name="admin_action" value="update_seo_adsense">
+
+        <div class="grid-2" style="gap: var(--space-3);">
+          <div class="form-group">
+            <label for="siteNameInput" class="form-label">Site Name</label>
+            <input type="text" id="siteNameInput" name="site_name" class="glass-input" value="{{ site_config.site_name }}" maxlength="80" required>
+          </div>
+          <div class="form-group">
+            <label for="taglineInput" class="form-label">Meta Tagline</label>
+            <input type="text" id="taglineInput" name="tagline" class="glass-input" value="{{ site_config.tagline }}" maxlength="180">
+          </div>
+        </div>
+
+        <div class="grid-2" style="gap: var(--space-3);">
+          <div class="form-group">
+            <label for="adsensePubInput" class="form-label">AdSense Publisher ID</label>
+            <input type="text" id="adsensePubInput" name="adsense_publisher_id" class="glass-input" value="{{ site_config.adsense_publisher_id }}" placeholder="pub-7764836554568456">
+          </div>
+          <div class="form-group">
+            <label for="adsenseSlotInput" class="form-label">AdSense Slot ID</label>
+            <input type="text" id="adsenseSlotInput" name="adsense_ad_slot" class="glass-input" value="{{ site_config.adsense_ad_slot }}" placeholder="8738112208">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="gscTokenInput" class="form-label">Google Search Console Verification Token</label>
+          <input type="text" id="gscTokenInput" name="google_search_console_verification" class="glass-input" value="{{ site_config.google_search_console_verification }}" placeholder="Optional site verification token">
+        </div>
+
+        <div class="form-group" style="display: flex; align-items: center; gap: var(--space-3);">
+          <input type="checkbox" id="enableAdsenseCheck" name="enable_adsense" {% if site_config.enable_adsense %}checked{% endif %}>
+          <label for="enableAdsenseCheck" style="font-size: 0.88rem; color: var(--text-secondary);">Enable Google AdSense Rendering</label>
+        </div>
+
+        <div class="form-group" style="display: flex; align-items: center; gap: var(--space-3);">
+          <input type="checkbox" id="enableAutoAdsCheck" name="enable_adsense_auto_ads" {% if site_config.enable_adsense_auto_ads %}checked{% endif %}>
+          <label for="enableAutoAdsCheck" style="font-size: 0.88rem; color: var(--text-secondary);">Enable AdSense Auto-Ads Script</label>
+        </div>
+
+        <button type="submit" class="btn-glass btn-primary">Save SEO &amp; Ad Settings</button>
+      </form>
+    </div>
+
+    <div class="glass-panel reveal-item" style="padding: var(--space-6);">
+      <span class="mono-label">ABUSE &amp; TRAFFIC PROTECTION</span>
+      <h2 style="font-size: 1.25rem; margin: var(--space-1) 0 var(--space-4);">Endpoint Rate Limits</h2>
+
+      <form method="post" action="{% url 'dashboard:admin_analytics' %}">
+        {% csrf_token %}
+        <input type="hidden" name="admin_action" value="update_rate_limits">
+
+        <div class="grid-2" style="gap: var(--space-3);">
+          <div class="form-group">
+            <label for="rlAnalyze" class="form-label">Analyze API / min</label>
+            <input type="number" id="rlAnalyze" name="rate_limit_analyze_per_min" class="glass-input" value="{{ site_config.rate_limit_analyze_per_min }}" min="1" max="500" required>
+          </div>
+          <div class="form-group">
+            <label for="rlDownload" class="form-label">Download Execute / min</label>
+            <input type="number" id="rlDownload" name="rate_limit_download_per_min" class="glass-input" value="{{ site_config.rate_limit_download_per_min }}" min="1" max="500" required>
+          </div>
+          <div class="form-group">
+            <label for="rlAuth" class="form-label">Auth Attempts / min</label>
+            <input type="number" id="rlAuth" name="rate_limit_auth_per_min" class="glass-input" value="{{ site_config.rate_limit_auth_per_min }}" min="1" max="120" required>
+          </div>
+          <div class="form-group">
+            <label for="rlReset" class="form-label">Password Resets / hr</label>
+            <input type="number" id="rlReset" name="rate_limit_password_reset_per_hour" class="glass-input" value="{{ site_config.rate_limit_password_reset_per_hour }}" min="1" max="60" required>
+          </div>
+          <div class="form-group">
+            <label for="rlOauth" class="form-label">OAuth Flows / min</label>
+            <input type="number" id="rlOauth" name="rate_limit_oauth_per_min" class="glass-input" value="{{ site_config.rate_limit_oauth_per_min }}" min="1" max="120" required>
+          </div>
+          <div class="form-group">
+            <label for="rlDonation" class="form-label">Donations / min</label>
+            <input type="number" id="rlDonation" name="rate_limit_donation_per_min" class="glass-input" value="{{ site_config.rate_limit_donation_per_min }}" min="1" max="120" required>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-glass btn-primary">Save Rate Limit Policies</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Privacy-Conscious Activity Monitoring & Error Log Feed -->
+  <div class="grid-2" style="margin-bottom: var(--space-6); align-items: start;">
+    <div class="glass-panel reveal-item" style="padding: var(--space-6);">
+      <span class="mono-label">PRIVACY-CONSCIOUS ACTIVITY FEED</span>
+      <h2 style="font-size: 1.25rem; margin: var(--space-1) 0 var(--space-4);">Recent URL Extraction Attempts</h2>
+      <div class="glass-table-wrap">
+        <table class="glass-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Anon Hash</th>
+              <th>Status</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for att in recent_attempts %}
+              <tr>
+                <td style="font-family: var(--font-mono); font-size: 0.74rem;">{{ att.created_at|date:"m-d H:i" }}</td>
+                <td style="font-family: var(--font-mono); font-size: 0.74rem;">{{ att.ip_hash|slice:":10"|default:"local" }}</td>
+                <td><span class="mono-label">{{ att.status }}</span></td>
+                <td style="font-size: 0.8rem;">{{ att.reason|default:"OK"|truncatechars:54 }}</td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="4">No extraction attempts logged yet.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="glass-panel reveal-item" style="padding: var(--space-6);">
+      <span class="mono-label">WARNINGS &amp; ERROR STREAM</span>
+      <h2 style="font-size: 1.25rem; margin: var(--space-1) 0 var(--space-4);">Filtered Error &amp; Security Alerts</h2>
+      <div class="glass-table-wrap">
+        <table class="glass-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Level</th>
+              <th>Event</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for err in error_audit_logs %}
+              <tr>
+                <td style="font-family: var(--font-mono); font-size: 0.74rem;">{{ err.created_at|date:"m-d H:i" }}</td>
+                <td><span class="mono-label" style="color: var(--light-rose);">{{ err.severity }}</span></td>
+                <td style="font-family: var(--font-mono); font-size: 0.76rem;">{{ err.event_type }}</td>
+                <td style="font-size: 0.8rem;">{{ err.description|truncatechars:64 }}</td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="4">Zero warning or error alerts recorded.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full Audit Trail -->
   <div class="glass-panel reveal-item" style="padding: var(--space-6);">
     <span class="mono-label">SECURITY &amp; OPERATIONAL AUDIT TRAIL</span>
     <h2 style="font-size: 1.25rem; margin: var(--space-1) 0 var(--space-4);">Recent System &amp; Security Events</h2>

@@ -40,3 +40,63 @@ class DashboardAndAdminPermissionTests(TestCase):
         admin_resp = self.client.get(reverse("dashboard:admin_analytics"))
         self.assertEqual(admin_resp.status_code, 200)
         self.assertContains(admin_resp, "Admin Analytics")
+        self.assertContains(admin_resp, "Server Health")
+        self.assertContains(admin_resp, "Downloads by Content Type")
+
+    def test_admin_analytics_seo_rate_limits_and_maintenance_mode(self) -> None:
+        from apps.core.models import SiteConfiguration
+
+        self.client.login(username="admin_op", password="AdminPassword123!")
+        url = reverse("dashboard:admin_analytics")
+
+        # Update SEO / AdSense settings
+        seo_resp = self.client.post(
+            url,
+            {
+                "admin_action": "update_seo_adsense",
+                "site_name": "INSTASAVE HUB",
+                "tagline": "Fast Public Instagram Downloader",
+                "adsense_publisher_id": "pub-7764836554568456",
+                "adsense_ad_slot": "8738112208",
+                "google_search_console_verification": "verify-token-xyz",
+                "enable_adsense": "on",
+                "enable_adsense_auto_ads": "on",
+            },
+        )
+        self.assertEqual(seo_resp.status_code, 302)
+        config = SiteConfiguration.get_solo()
+        self.assertEqual(config.google_search_console_verification, "verify-token-xyz")
+
+        # Update Rate Limits
+        rl_resp = self.client.post(
+            url,
+            {
+                "admin_action": "update_rate_limits",
+                "rate_limit_analyze_per_min": "20",
+                "rate_limit_download_per_min": "15",
+                "rate_limit_auth_per_min": "10",
+                "rate_limit_password_reset_per_hour": "6",
+                "rate_limit_oauth_per_min": "12",
+                "rate_limit_donation_per_min": "8",
+            },
+        )
+        self.assertEqual(rl_resp.status_code, 302)
+        config = SiteConfiguration.get_solo()
+        self.assertEqual(config.rate_limit_analyze_per_min, 20)
+        self.assertEqual(config.rate_limit_download_per_min, 15)
+
+        # Toggle Maintenance Mode ON -> blocks regular public visitor with 503, allows staff
+        maint_on = self.client.post(url, {"admin_action": "toggle_maintenance"})
+        self.assertEqual(maint_on.status_code, 302)
+        self.assertTrue(SiteConfiguration.get_solo().maintenance_mode)
+
+        staff_home = self.client.get(reverse("core:home"))
+        self.assertEqual(staff_home.status_code, 200)
+
+        anon_client = self.client_class()
+        anon_home = anon_client.get(reverse("core:home"))
+        self.assertEqual(anon_home.status_code, 503)
+
+        # Toggle Maintenance Mode OFF
+        self.client.post(url, {"admin_action": "toggle_maintenance"})
+        self.assertFalse(SiteConfiguration.get_solo().maintenance_mode)

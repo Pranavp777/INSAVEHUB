@@ -226,4 +226,26 @@ class CoreRateLimitAndSEOTests(TestCase):
         self.assertIn('style="display:inline-block;width:728px;height:90px"', content)
         self.assertIn("ADVERTISEMENT", content)
 
+    def test_theme_skeleton_local_history_bulk_and_zero_emojis(self) -> None:
+        import re
+
+        home_resp = self.client.get(reverse("core:home"), HTTP_HOST="insavehub.com")
+        self.assertEqual(home_resp.status_code, 200)
+        home_html = home_resp.content.decode("utf-8")
+        self.assertIn("themeToggleBtn", home_html)
+        self.assertIn("analyzerSkeletonPanel", home_html)
+        self.assertIn("localRecentGrid", home_html)
+        self.assertNotIn("Stories Saver", home_html)
+
+        # Ensure zero pictographic emojis exist on homepage HTML
+        emoji_pattern = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+        self.assertIsNone(emoji_pattern.search(home_html))
+
+        dl_resp = self.client.get(reverse("downloads:interface"), HTTP_HOST="insavehub.com")
+        self.assertEqual(dl_resp.status_code, 200)
+        dl_html = dl_resp.content.decode("utf-8")
+        self.assertIn("modeBulkBtn", dl_html)
+        self.assertIn("bulkUrlsTextarea", dl_html)
+        self.assertIn("bulkAnalyzeBtn", dl_html)
+
 

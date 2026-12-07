@@ -5,314 +5,98 @@
   <div class="section-header reveal-item" style="margin-bottom: var(--space-6);">
     <span class="mono-label">LIVE PREVIEW &amp; DOWNLOADER</span>
     <h1 class="section-title">Instagram Video, Reel &amp; Post Downloader</h1>
+    <p class="section-lead">Analyze single public links with instant HD preview or process up to 5 public URLs sequentially in Batch Mode.</p>
   </div>
 
   <!-- Central Input Interface -->
   <div class="glass-panel reveal-item" style="padding: var(--space-8); margin-bottom: var(--space-8);">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5);">
-      <div class="telemetry-pill">
-        {% if access_state.has_free_24h %}
-          <span class="status-dot status-dot-emerald"></span>
-          <span>24h Pass Active (<strong data-free-access-seconds="{{ access_state.free_24h_remaining_seconds }}">{{ access_state.free_24h_formatted }}</strong>)</span>
-        {% else %}
-          <span class="status-dot status-dot-emerald"></span>
-          <span>Fast Download Ready</span>
-        {% endif %}
+      <div style="display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
+        <div class="telemetry-pill">
+          {% if access_state.has_free_24h %}
+            <span class="status-dot status-dot-emerald"></span>
+            <span>24h Pass Active (<strong data-free-access-seconds="{{ access_state.free_24h_remaining_seconds }}">{{ access_state.free_24h_formatted }}</strong>)</span>
+          {% else %}
+            <span class="status-dot status-dot-emerald"></span>
+            <span>Fast Download Ready</span>
+          {% endif %}
+        </div>
+
+        <div class="mode-switch-bar" role="tablist" aria-label="Downloader Mode Switch">
+          <button type="button" class="mode-switch-btn is-active" id="modeSingleBtn" data-dl-mode="single" role="tab" aria-selected="true">Single URL</button>
+          <button type="button" class="mode-switch-btn" id="modeBulkBtn" data-dl-mode="bulk" role="tab" aria-selected="false">Batch Queue (Max 5)</button>
+        </div>
       </div>
       <a href="{% url 'downloads:history' %}" class="btn-glass btn-sm">Download History</a>
     </div>
 
-    <form id="instagramAnalyzerForm" action="{% url 'downloads:analyze_api' %}" method="post" novalidate>
-      {% csrf_token %}
-      <div class="grid-2" style="gap: var(--space-4); margin-bottom: var(--space-4);">
-        <div>
-          <label for="instagramUrlInput" class="form-label">Paste Public Instagram URL</label>
-          <input type="url" id="instagramUrlInput" name="url" class="glass-input"
-                 value="{{ prefill_url }}"
-                 placeholder="https://www.instagram.com/p/... or https://www.instagram.com/reel/..."
-                 required aria-label="Paste Public Instagram URL">
+    <div id="singleAnalyzerWrap">
+      <form id="instagramAnalyzerForm" action="{% url 'downloads:analyze_api' %}" method="post" novalidate>
+        {% csrf_token %}
+        <div class="grid-2" style="gap: var(--space-4); margin-bottom: var(--space-4);">
+          <div>
+            <label for="instagramUrlInput" class="form-label">Paste Public Instagram URL</label>
+            <input type="url" id="instagramUrlInput" name="url" class="glass-input"
+                   value="{{ prefill_url }}"
+                   placeholder="https://www.instagram.com/p/... or https://www.instagram.com/reel/..."
+                   required aria-label="Paste Public Instagram URL">
+          </div>
+          <div>
+            <label for="instagramToolSlug" class="form-label">Downloader Mode</label>
+            <select id="instagramToolSlug" name="tool_slug" class="glass-select">
+              <option value="">Auto-Detect (Video, Reel, Photo, Carousel)</option>
+              {% for t in tools %}
+                <option value="{{ t.slug }}" {% if selected_tool_slug == t.slug %}selected{% endif %}>{{ t.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
         </div>
-        <div>
-          <label for="instagramToolSlug" class="form-label">Downloader Mode</label>
-          <select id="instagramToolSlug" name="tool_slug" class="glass-select">
-            <option value="">Auto-Detect (Video, Reel, Photo, Carousel)</option>
-            {% for t in tools %}
-              <option value="{{ t.slug }}" {% if selected_tool_slug == t.slug %}selected{% endif %}>{{ t.name }}</option>
-            {% endfor %}
-          </select>
+
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-4);">
+          <div style="display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center;">
+            <span class="tool-badge">REELS (/reel/)</span>
+            <span class="tool-badge">POSTS (/p/)</span>
+            <span class="tool-badge">VIDEOS (/tv/)</span>
+            <span class="tool-badge">PROFILES</span>
+          </div>
+          <div style="display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;">
+            <button type="button" id="clearInputBtn" class="btn-glass btn-sm" hidden>Clear</button>
+            <button type="button" id="pasteClipboardBtn" class="btn-glass btn-sm">Paste Link</button>
+            <button type="submit" id="analyzeSubmitBtn" class="btn-glass btn-primary">Preview &amp; Download</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- Limited Bulk Processing Mode (Rate-Limit Safe Max 5 Public URLs) -->
+    <div id="bulkAnalyzerWrap" hidden>
+      <div class="form-group">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;">
+          <label for="bulkUrlsTextarea" class="form-label" style="margin-bottom: 0;">Paste Public Instagram Links (One URL per line, maximum 5)</label>
+          <span class="tool-format-tag" id="bulkCountBadge">0 / 5 URLs</span>
+        </div>
+        <textarea id="bulkUrlsTextarea" class="glass-textarea" rows="5" placeholder="https://www.instagram.com/reel/Example1/&#10;https://www.instagram.com/p/Example2/"></textarea>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3);">
+        <span style="font-size: 0.8rem; color: var(--text-muted);">
+          Processes sequentially within fair rate limits. Only publicly accessible URLs are supported.
+        </span>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" id="bulkClearBtn" class="btn-glass btn-sm">Clear Batch</button>
+          <button type="button" id="bulkAnalyzeBtn" class="btn-glass btn-primary">Analyze Batch</button>
+          <button type="button" id="bulkDownloadZipBtn" class="btn-glass btn-secondary" hidden>Download Ready ZIP</button>
         </div>
       </div>
 
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-4);">
-        <div style="display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center;">
-          <span class="tool-badge">REELS (/reel/)</span>
-          <span class="tool-badge">POSTS (/p/)</span>
-          <span class="tool-badge">VIDEOS (/tv/)</span>
-          <span class="tool-badge">PROFILES</span>
-        </div>
-        <div style="display: flex; gap: var(--space-2); align-items: center;">
-          <button type="button" id="clearInputBtn" class="btn-glass btn-sm" hidden>Clear</button>
-          <button type="button" id="pasteClipboardBtn" class="btn-glass btn-sm">Paste Link</button>
-          <button type="submit" id="analyzeSubmitBtn" class="btn-glass btn-primary">Preview &amp; Download</button>
-        </div>
-      </div>
-    </form>
+      <div id="bulkStatusBox" class="glass-alert" hidden role="alert" style="margin-top: var(--space-4);"></div>
+      <div id="bulkQueueList" class="bulk-queue-list"></div>
+    </div>
 
     <div id="analyzerStatusBox" hidden role="alert" style="margin-top: var(--space-4);"></div>
 
-    <!-- Glass Result Panel with Video & Photo Preview -->
-    <div id="analyzerResultPanel" class="glass-panel result-panel" hidden>
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border-hairline);">
-        <div>
-          <span class="mono-label">LIVE PREVIEW // <span id="resContentType">MEDIA</span></span>
-          <h2 style="font-size: 1.3rem; margin-top: var(--space-1);" id="resMediaTitle">Analyzed Instagram Content</h2>
-        </div>
-        <div class="telemetry-pill">
-          <span class="status-dot status-dot-emerald"></span>
-          <span id="resAccessStatus">Verified</span>
-        </div>
-      </div>
-
-      <div class="video-preview-layout">
-        <div class="video-preview-screen" id="resPreviewContainer" aria-label="Media Stream Preview Player">
-          <video id="resVideoPlayer" class="media-preview-video" controls playsinline preload="metadata" hidden></video>
-          <img id="resImagePreview" class="media-preview-image" alt="Instagram Media Preview" referrerpolicy="no-referrer" hidden>
-
-          <div class="video-preview-overlay-top" id="resPreviewOverlayTop">
-            <span style="background: rgba(8, 15, 34, 0.78); border: 1px solid rgba(96, 165, 250, 0.32); padding: 2px 8px; border-radius: 6px;" id="resPreviewAspect">1080P HD</span>
-            <span style="background: rgba(8, 15, 34, 0.78); border: 1px solid rgba(96, 165, 250, 0.32); padding: 2px 8px; border-radius: 6px;" id="resPreviewStatusBadge">LIVE PREVIEW</span>
-          </div>
-
-          <button type="button" id="resPreviewPlayOverlay" class="video-preview-play-badge" aria-label="Play Video Preview" title="Play Video Preview">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="#FFFFFF">
-              <polygon points="8,5 19,12 8,19"></polygon>
-            </svg>
-          </button>
-
-          <div class="video-preview-overlay-bottom" id="resPreviewOverlayBottom">
-            <div>
-              <div id="resPreviewCodec">H.264 / sRGB</div>
-              <div style="opacity: 0.85;">SHORTCODE: <span id="resPreviewShortcode">-</span></div>
-            </div>
-            <span style="color: var(--light-cyan);">STREAM READY</span>
-          </div>
-        </div>
-
-        <div style="display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-4);">
-          <div class="result-spec-grid" style="grid-template-columns: repeat(3, 1fr); margin-top: 0; margin-bottom: 0;">
-            <div class="spec-cell">
-              <span class="spec-label">FORMAT</span>
-              <span class="spec-val" id="resMediaFormat">-</span>
-            </div>
-            <div class="spec-cell">
-              <span class="spec-label">QUALITY</span>
-              <span class="spec-val" id="resResolution">-</span>
-            </div>
-            <div class="spec-cell">
-              <span class="spec-label">DURATION</span>
-              <span class="spec-val" id="resDuration">-</span>
-            </div>
-            <div class="spec-cell">
-              <span class="spec-label">FILE SIZE</span>
-              <span class="spec-val" id="resFileSize">-</span>
-            </div>
-            <div class="spec-cell" style="grid-column: span 2;">
-              <span class="spec-label">CREATOR / SHORTCODE</span>
-              <span class="spec-val"><span id="resAuthorHandle">-</span> [<span id="resShortcode">-</span>]</span>
-            </div>
-          </div>
-
-          <!-- iOS Format Selection Cards (1080p, 720p, 360p, Audio) -->
-          <div class="ios-format-selector" id="resFormatSelector">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <span class="mono-label">SELECT FORMAT &amp; QUALITY</span>
-              <span class="tool-format-tag" id="resActiveFormatBadge">MP4 • 1080p Full HD</span>
-            </div>
-            <div class="ios-format-grid" role="radiogroup" aria-label="Format and Quality Options">
-              <div class="ios-format-card is-active" data-format-val="1080p" role="radio" aria-checked="true" tabindex="0">
-                <div class="ios-format-top">
-                  <span class="ios-format-badge">BEST</span>
-                  <span class="ios-format-check">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                  </span>
-                </div>
-                <div>
-                  <div class="ios-format-title">1080p</div>
-                  <div class="ios-format-sub">Full HD MP4</div>
-                </div>
-              </div>
-
-              <div class="ios-format-card" data-format-val="720p" role="radio" aria-checked="false" tabindex="0">
-                <div class="ios-format-top">
-                  <span class="ios-format-badge">FAST</span>
-                  <span class="ios-format-check">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                  </span>
-                </div>
-                <div>
-                  <div class="ios-format-title">720p</div>
-                  <div class="ios-format-sub">HD MP4</div>
-                </div>
-              </div>
-
-              <div class="ios-format-card" data-format-val="360p" role="radio" aria-checked="false" tabindex="0">
-                <div class="ios-format-top">
-                  <span class="ios-format-badge">COMPACT</span>
-                  <span class="ios-format-check">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                  </span>
-                </div>
-                <div>
-                  <div class="ios-format-title">360p</div>
-                  <div class="ios-format-sub">SD MP4</div>
-                </div>
-              </div>
-
-              <div class="ios-format-card" data-format-val="audio" role="radio" aria-checked="false" tabindex="0">
-                <div class="ios-format-top">
-                  <span class="ios-format-badge">AUDIO</span>
-                  <span class="ios-format-check">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                  </span>
-                </div>
-                <div>
-                  <div class="ios-format-title">Audio</div>
-                  <div class="ios-format-sub">Clean MP3/AAC</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Elegant iOS Circular Download Progress UI -->
-          <div id="resDownloadProgressWrap" class="ios-progress-stage" hidden>
-            <div class="ios-circular-progress-wrap">
-              <svg class="ios-progress-ring-svg" viewBox="0 0 80 80">
-                <circle class="ios-progress-ring-bg" cx="40" cy="40" r="36"></circle>
-                <circle id="resProgressCircleBar" class="ios-progress-ring-bar" cx="40" cy="40" r="36"></circle>
-              </svg>
-              <span id="resDownloadProgressPct" class="ios-progress-pct">0%</span>
-            </div>
-
-            <img id="resProgressThumb" class="ios-progress-thumb" src="" alt="Downloading media preview" hidden>
-
-            <div class="ios-progress-details">
-              <span id="resDownloadProgressLabel" class="ios-progress-status-label">PREPARING STREAM...</span>
-              <div id="resProgressFilename" class="ios-progress-filename">instagram_media.mp4</div>
-              <div id="resProgressSubinfo" class="ios-progress-subinfo">1080p HD • H.264 MP4</div>
-            </div>
-
-            <button type="button" id="resProgressCancelBtn" class="ios-progress-cancel-btn" title="Cancel download">Cancel</button>
-          </div>
-
-          <!-- iOS Completed Success Card -->
-          <div id="resCompletedCard" class="ios-completed-card" hidden>
-            <div class="ios-completed-header">
-              <div class="ios-checkmark-wrapper">
-                <svg class="ios-checkmark-svg" viewBox="0 0 56 56">
-                  <circle class="ios-checkmark-circle" cx="28" cy="28" r="25"></circle>
-                  <polyline class="ios-checkmark-check" points="17 28 24 35 39 20"></polyline>
-                </svg>
-              </div>
-              <div>
-                <h4 class="ios-completed-title">Download Complete</h4>
-                <p class="ios-completed-subtitle">File saved successfully in original high-definition quality.</p>
-              </div>
-            </div>
-
-            <div class="ios-completed-meta">
-              <img id="resCompletedThumb" class="ios-completed-thumb" src="" alt="Completed media preview">
-              <div style="flex: 1; min-width: 0;">
-                <div id="resCompletedFilename" style="font-weight: 600; color: #FFFFFF; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">instagram_video.mp4</div>
-                <div id="resCompletedSubinfo" style="font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-muted); margin-top: 2px;">1080p 60fps • No Watermark</div>
-              </div>
-            </div>
-
-            <div class="ios-completed-actions">
-              <button type="button" id="resCompletedViewBtn" class="btn-glass btn-secondary btn-sm">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                </svg>
-                <span>View Preview</span>
-              </button>
-
-              <button type="button" id="resCompletedDownloadAgainBtn" class="btn-glass btn-primary btn-sm btn-glow-ios">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
-                <span>Download Again</span>
-              </button>
-
-              <button type="button" id="resCompletedNewBtn" class="btn-glass btn-sm">
-                <span>Analyze New Link</span>
-              </button>
-            </div>
-          </div>
-
-          <div id="resAdRequirementNotice" class="glass-alert glass-alert-info" hidden style="margin-bottom: var(--space-4);">
-            <span>High-speed download link generated. Click download below to save your media.</span>
-          </div>
-
-          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3);">
-            <span class="mono-label">VIDEO PREVIEW &amp; DOWNLOAD</span>
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);">
-              <button type="button" id="resPreviewToggleBtn" class="btn-glass btn-secondary">
-                Preview Video
-              </button>
-              <button type="button" id="resFullscreenPreviewBtn" class="btn-glass btn-sm" title="Expand Preview to Fullscreen">
-                Fullscreen
-              </button>
-              <a id="resDownloadActionBtn" href="#" class="btn-glass btn-primary btn-glow-ios" style="min-width: 220px;">Download</a>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- iOS Multi-Media Carousel Section (Visible only when post contains multiple media) -->
-      <div id="resCarouselSection" class="ios-carousel-section" hidden>
-        <div class="ios-carousel-header">
-          <div class="ios-carousel-header-left">
-            <span class="ios-carousel-badge">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="9" y1="3" x2="9" y2="21"></line>
-                <line x1="15" y1="3" x2="15" y2="21"></line>
-              </svg>
-              <span id="resCarouselCountBadge">Multiple Media</span>
-            </span>
-            <h4 class="ios-carousel-title">Carousel Media Items</h4>
-          </div>
-          <div class="ios-carousel-header-right">
-            <span class="ios-carousel-tip">Click any item to preview above, or download individually below.</span>
-          </div>
-        </div>
-
-        <!-- Carousel Preview Grid -->
-        <div id="resCarouselGrid" class="ios-carousel-grid"></div>
-
-        <!-- Compact Carousel Download Toolbar -->
-        <div id="resCarouselToolbar" class="ios-carousel-toolbar">
-          <div class="ios-carousel-toolbar-info">
-            <div class="ios-carousel-toolbar-title" id="resCarouselToolbarTitle">Package All Items</div>
-            <div class="ios-carousel-toolbar-sub" id="resCarouselToolbarSub">Download all images &amp; videos in a single ZIP archive</div>
-          </div>
-          <div class="ios-carousel-toolbar-actions">
-            <button type="button" id="resDownloadAllZipBtn" class="btn-download-all-zip">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-              <span id="resDownloadAllZipBtnText">Download All (ZIP)</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Carousel Status / Failure Alert -->
-        <div id="resCarouselNoticeBox" class="glass-alert" hidden role="alert" style="margin-top: 14px;"></div>
-      </div>
-    </div>
+    {% include "includes/analyzer_skeleton.html" %}
+    {% include "includes/analyzer_result_panel.html" %}
 
     {% if active_download_json %}
       <script id="activeDownloadBootstrap" type="application/json">{{ active_download_json|safe }}</script>

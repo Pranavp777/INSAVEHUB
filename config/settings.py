@@ -2,7 +2,9 @@
 Django production and development settings for InSave Hub.
 Structured for Cloudflare Python Workers, D1/PostgreSQL, and R2 compatibility.
 """
+import logging
 import os
+import secrets
 from pathlib import Path
 from typing import List
 
@@ -44,16 +46,23 @@ DEBUG = env_bool("DJANGO_DEBUG", default=not IS_PRODUCTION)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
-    SECRET_KEY = "insave-hub-cloud-default-key-change-via-django-secret-key-env-98412"
+    if IS_PRODUCTION:
+        logging.warning(
+            "DJANGO_SECRET_KEY is unset in production; using ephemeral runtime key. "
+            "Set DJANGO_SECRET_KEY in environment variables."
+        )
+        SECRET_KEY = secrets.token_urlsafe(64)
+    else:
+        SECRET_KEY = "insave-hub-dev-key-" + secrets.token_hex(24)
 
 ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS",
-    "localhost,127.0.0.1,testserver,.workers.dev,.pages.dev,.onrender.com,.railway.app,*",
+    "insavehub.com,www.insavehub.com,.insavehub.com,localhost,127.0.0.1,testserver,.workers.dev,.pages.dev,.onrender.com,.railway.app",
 )
 
 CSRF_TRUSTED_ORIGINS = env_list(
     "CSRF_TRUSTED_ORIGINS",
-    "http://localhost:8000,http://127.0.0.1:8000,https://*.workers.dev,https://*.pages.dev,https://*.onrender.com,https://*.railway.app",
+    "https://insavehub.com,https://www.insavehub.com,http://localhost:8000,http://127.0.0.1:8000,https://*.workers.dev,https://*.pages.dev,https://*.onrender.com,https://*.railway.app",
 )
 
 CANONICAL_BASE_URL = os.environ.get("CANONICAL_BASE_URL", "http://localhost:8000").rstrip("/")
@@ -333,6 +342,38 @@ EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", default=True)
 DEFAULT_FROM_EMAIL = os.environ.get(
-    "DEFAULT_FROM_EMAIL", "noreply@insavehub.example.com"
+    "DEFAULT_FROM_EMAIL", "noreply@insavehub.com"
 )
+
+# Bounded request upload & parsing limits (prevents memory exhaustion)
+DATA_UPLOAD_MAX_MEMORY_SIZE = env_int("DATA_UPLOAD_MAX_MEMORY_SIZE", default=2_621_440)  # 2.5 MB
+FILE_UPLOAD_MAX_MEMORY_SIZE = env_int("FILE_UPLOAD_MAX_MEMORY_SIZE", default=2_621_440)
+
+# Production Structured Logging Configuration
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {
+            "format": "[%(asctime)s] %(levelname)s %(name)s: %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "standard",
+        },
+    },
+    "loggers": {
+        "django": {
+            "handlers": ["console"],
+            "level": "WARNING" if not DEBUG else "INFO",
+        },
+        "apps": {
+            "handlers": ["console"],
+            "level": "INFO" if not DEBUG else "DEBUG",
+            "propagate": False,
+        },
+    },
+}
 

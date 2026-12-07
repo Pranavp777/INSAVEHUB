@@ -1,9 +1,12 @@
 /* ==========================================================================
-   INSTASAVE PRO — DESIGN TOKENS & TYPOGRAPHY SYSTEM
-   Premium iOS-Inspired Minimalist Light Theme
+   INSTASAVE PRO — DESIGN TOKENS & DUAL THEME SYSTEM (LIGHT + DARK GLASS)
+   Premium iOS-Inspired Futuristic Glassmorphism
    ========================================================================== */
 
-:root {
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
   /* Clean White, Off-White & Pastel Light Surfaces */
   --bg-void: #F8FAFC;
   --bg-obsidian: #FFFFFF;
@@ -15,6 +18,27 @@
   --bg-card: #FFFFFF;
   --bg-card-subtle: #F8FAFC;
 
+  /* Semantic Glass Surfaces (Light) */
+  --surface-nav: rgba(255, 255, 255, 0.86);
+  --surface-nav-pill: rgba(241, 245, 249, 0.72);
+  --surface-card: rgba(255, 255, 255, 0.92);
+  --surface-card-solid: #FFFFFF;
+  --surface-card-hover: #F8FAFC;
+  --surface-subtle: #F8FAFC;
+  --surface-input: #FFFFFF;
+  --surface-control: #F1F5F9;
+  --surface-control-hover: #E2E8F0;
+  --surface-dropdown: #FFFFFF;
+  --surface-footer: rgba(255, 255, 255, 0.94);
+  --surface-drawer: rgba(255, 255, 255, 0.98);
+  --surface-toolbar: linear-gradient(135deg, rgba(239, 246, 255, 0.95) 0%, rgba(245, 243, 255, 0.95) 100%);
+  --surface-completed: #F0FDF4;
+  --border-completed: rgba(16, 185, 129, 0.3);
+  --text-completed-title: #065F46;
+  --text-completed-sub: #047857;
+  --surface-skeleton-base: #E2E8F0;
+  --surface-skeleton-shine: rgba(255, 255, 255, 0.65);
+
   /* Subtle Pastel Ambient Mesh Tints */
   --pastel-blue: rgba(59, 130, 246, 0.08);
   --pastel-purple: rgba(139, 92, 246, 0.08);
@@ -25,8 +49,9 @@
   --pastel-rose: rgba(244, 63, 94, 0.08);
 
   /* Delicate 1px Translucent Borders */
-  --border-hairline: rgba(226, 232, 240, 0.85);
-  --border-subtle: #E2E8F0;
+  --border-hairline: rgba(226, 232, 240, 0.88);
+  --border-subtle: #CBD5E1;
+  --border-medium: #CBD5E1;
   --border-illuminated: rgba(59, 130, 246, 0.25);
   --border-refraction-top: rgba(255, 255, 255, 0.9);
   --border-cyan-glow: rgba(59, 130, 246, 0.35);
@@ -41,8 +66,11 @@
 
   /* Refined Accent Colors */
   --light-blue: #2563EB;
+  --electric-blue: #2563EB;
   --light-cyan: #0284C7;
+  --electric-cyan: #0284C7;
   --light-violet: #7C3AED;
+  --light-purple: #8B5CF6;
   --neon-purple: #8B5CF6;
   --neon-pink: #EC4899;
   --accent-electric: #2563EB;
@@ -70,15 +98,29 @@
   --glow-subtle: 0 4px 14px -2px rgba(37, 99, 235, 0.15);
   --glow-pink: 0 4px 14px -2px rgba(236, 72, 153, 0.2);
 
+  /* Alert colors */
+  --alert-info-bg: #EFF6FF;
+  --alert-info-border: rgba(59, 130, 246, 0.28);
+  --alert-info-text: #1E40AF;
+  --alert-success-bg: #ECFDF5;
+  --alert-success-border: rgba(16, 185, 129, 0.3);
+  --alert-success-text: #065F46;
+  --alert-warning-bg: #FFFBEB;
+  --alert-warning-border: rgba(245, 158, 11, 0.3);
+  --alert-warning-text: #92400E;
+  --alert-danger-bg: #FEF2F2;
+  --alert-danger-border: rgba(239, 68, 68, 0.3);
+  --alert-danger-text: #991B1B;
+
   /* iOS Optical Backdrop Blur */
   --blur-sm: blur(14px) saturate(160%);
   --blur-md: blur(22px) saturate(175%);
   --blur-lg: blur(36px) saturate(190%);
 
   /* Apple SF Pro / Inter Typography Stack */
-  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', -moz-fixed, system-ui, sans-serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', system-ui, sans-serif;
-  --font-mono: 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 
   /* Apple-Style Whitespace & Modular Spacing */
   --space-1: 0.25rem;
@@ -93,12 +135,14 @@
   --space-16: 4.5rem;
   --space-20: 6rem;
 
-  /* Large Rounded Corners (16px–24px + Pill) */
+  /* Large Rounded Corners */
   --radius-xs: 10px;
   --radius-sm: 16px;
   --radius-md: 20px;
   --radius-lg: 26px;
+  --radius-2xl: 28px;
   --radius-pill: 9999px;
+  --radius-full: 9999px;
 
   /* Smooth Motion Curves */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -106,6 +150,97 @@
   --duration-fast: 160ms;
   --duration-normal: 280ms;
   --duration-slow: 480ms;
+}
+
+/* ==========================================================================
+   FUTURISTIC DARK GLASSMORPHISM THEME ([data-theme="dark"])
+   ========================================================================== */
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-void: #030712;
+  --bg-obsidian: #070C1B;
+  --bg-elevated: #0D152B;
+  --bg-surface-1: rgba(15, 23, 42, 0.72);
+  --bg-surface-2: rgba(15, 23, 42, 0.88);
+  --bg-surface-3: rgba(30, 41, 59, 0.65);
+  --bg-glass-strong: rgba(13, 21, 43, 0.92);
+  --bg-card: rgba(15, 23, 42, 0.78);
+  --bg-card-subtle: rgba(15, 23, 42, 0.56);
+
+  /* Semantic Glass Surfaces (Dark) */
+  --surface-nav: rgba(11, 18, 36, 0.78);
+  --surface-nav-pill: rgba(30, 41, 59, 0.55);
+  --surface-card: rgba(15, 23, 42, 0.76);
+  --surface-card-solid: #0F172A;
+  --surface-card-hover: rgba(30, 41, 59, 0.85);
+  --surface-subtle: rgba(15, 23, 42, 0.62);
+  --surface-input: rgba(15, 23, 42, 0.85);
+  --surface-control: rgba(30, 41, 59, 0.78);
+  --surface-control-hover: rgba(51, 65, 85, 0.88);
+  --surface-dropdown: #0F172A;
+  --surface-footer: rgba(7, 12, 27, 0.94);
+  --surface-drawer: rgba(11, 18, 36, 0.97);
+  --surface-toolbar: linear-gradient(135deg, rgba(30, 58, 138, 0.35) 0%, rgba(88, 28, 135, 0.32) 100%);
+  --surface-completed: rgba(6, 78, 59, 0.32);
+  --border-completed: rgba(16, 185, 129, 0.42);
+  --text-completed-title: #6EE7B7;
+  --text-completed-sub: #A7F3D0;
+  --surface-skeleton-base: rgba(30, 41, 59, 0.85);
+  --surface-skeleton-shine: rgba(96, 165, 250, 0.14);
+
+  /* Delicate Translucent Borders (Dark) */
+  --border-hairline: rgba(148, 163, 184, 0.15);
+  --border-subtle: rgba(148, 163, 184, 0.25);
+  --border-medium: rgba(148, 163, 184, 0.28);
+  --border-illuminated: rgba(96, 165, 250, 0.38);
+  --border-refraction-top: rgba(255, 255, 255, 0.12);
+  --border-cyan-glow: rgba(56, 189, 248, 0.42);
+  --border-violet-glow: rgba(167, 139, 250, 0.42);
+
+  /* High-Contrast Crisp Dark Typography */
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --text-dim: #64748B;
+  --text-on-accent: #FFFFFF;
+
+  /* Illuminated Accents (Dark Mode) */
+  --light-blue: #60A5FA;
+  --electric-blue: #3B82F6;
+  --light-cyan: #38BDF8;
+  --electric-cyan: #38BDF8;
+  --light-violet: #A78BFA;
+  --light-purple: #C084FC;
+  --light-emerald: #34D399;
+  --light-amber: #FBBF24;
+  --light-rose: #FB7185;
+
+  --gradient-ios-subtle: linear-gradient(135deg, rgba(30, 58, 138, 0.24) 0%, rgba(88, 28, 135, 0.22) 50%, rgba(131, 24, 67, 0.18) 100%);
+  --gradient-text-hero: linear-gradient(135deg, #60A5FA 0%, #A78BFA 55%, #F472B6 100%);
+
+  /* Dark Elevation Shadows */
+  --shadow-subtle: 0 2px 8px 0 rgba(0, 0, 0, 0.35);
+  --shadow-panel: 0 16px 40px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 8px 28px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-interactive: 0 18px 42px -6px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(96, 165, 250, 0.25);
+  --shadow-ambient: 0 24px 60px -12px rgba(0, 0, 0, 0.72);
+  --glow-button: 0 8px 24px -2px rgba(37, 99, 235, 0.45), 0 2px 10px 0 rgba(124, 58, 237, 0.32);
+
+  /* Alert colors (Dark) */
+  --alert-info-bg: rgba(30, 58, 138, 0.32);
+  --alert-info-border: rgba(96, 165, 250, 0.35);
+  --alert-info-text: #BFDBFE;
+  --alert-success-bg: rgba(6, 78, 59, 0.35);
+  --alert-success-border: rgba(52, 211, 153, 0.38);
+  --alert-success-text: #A7F3D0;
+  --alert-warning-bg: rgba(120, 53, 15, 0.35);
+  --alert-warning-border: rgba(251, 191, 36, 0.38);
+  --alert-warning-text: #FDE68A;
+  --alert-danger-bg: rgba(127, 29, 29, 0.35);
+  --alert-danger-border: rgba(248, 113, 113, 0.38);
+  --alert-danger-text: #FECACA;
 }
 
 *,
@@ -135,6 +270,7 @@ body {
   position: relative;
   display: flex;
   flex-direction: column;
+  transition: background-color 240ms var(--ease-standard), color 240ms var(--ease-standard);
 }
 
 /* Eliminate 300ms mobile touch delay across all interactive controls */
@@ -148,6 +284,12 @@ textarea,
 [role="radio"] {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Accessible visible keyboard focus ring */
+:focus-visible {
+  outline: 2px solid var(--light-blue);
+  outline-offset: 2px;
 }
 
 /* Screen reader only utility (accessible hidden) */

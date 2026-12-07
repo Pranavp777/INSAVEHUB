@@ -26,6 +26,14 @@
   <script>
     (function() {
       try {
+        var savedTheme = localStorage.getItem('instasave_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : (prefersDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+      try {
         if (
           (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
           (window.navigator && window.navigator.standalone === true)
@@ -175,6 +183,7 @@
   
 </head>
 <body>
+  <div class="atmosphere-layer" aria-hidden="true"></div>
   <a href="#mainContent" class="sr-only">Skip to main content</a>
 
   <!-- Floating Pill-Shaped Glass Navigation Bar -->
@@ -206,6 +215,24 @@
       </nav>
 
       <div class="nav-actions">
+        <!-- Dark / Light Theme Switcher -->
+        <button type="button" class="theme-toggle-btn" id="themeToggleBtn" aria-label="Toggle dark and light theme" aria-pressed="false" title="Switch Theme">
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+
         <!-- Language Selector -->
         <div class="lang-selector-wrap" id="langSelectorWrap">
           <button type="button" class="lang-selector-btn" id="langSelectorBtn" aria-label="Language Selector" aria-expanded="false" aria-controls="langDropdown">
@@ -258,6 +285,9 @@
       <a href="/about/" class="nav-link">About Us</a>
       <a href="/privacy/" class="nav-link">Privacy Policy</a>
       <a href="/terms/" class="nav-link">Terms &amp; Conditions</a>
+      <button type="button" id="themeToggleMobileBtn" class="btn-glass btn-sm" style="justify-content: center;">
+        <span>Switch Theme (Light / Dark)</span>
+      </button>
       <button type="button" id="installAppMobileBtn" class="btn-glass btn-sm pwa-install-trigger" style="justify-content: center;">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3v12"></path>
@@ -317,18 +347,31 @@
     </p>
   </div>
 
-  <div class="glass-panel reveal-item" style="padding: var(--space-6);">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-5);">
-      <span class="mono-label">SHOWING 0 RECORDS</span>
-      <a href="/downloads/" class="btn-glass btn-primary btn-sm">Analyze New URL</a>
+  <!-- Local Device History (Hydrated cleanly on browser storage / Cloudflare edge) -->
+  <div id="localHistorySection" class="glass-panel reveal-item" style="padding: var(--space-6); margin-bottom: var(--space-6);">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-5);">
+      <div>
+        <span class="mono-label">LOCAL BROWSER STORAGE</span>
+        <h2 style="font-size: 1.2rem; margin-top: 2px;">Device Download History</h2>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button type="button" id="clearLocalHistoryBtn" class="btn-glass btn-sm" hidden>Clear Local History</button>
+        <a href="/downloads/" class="btn-glass btn-primary btn-sm">Analyze New URL</a>
+      </div>
     </div>
 
-    
-      <p style="color: var(--text-muted); font-size: 0.9rem;">
-        No download history records found for your account or session.
+    <div id="localHistoryEmpty" class="local-history-empty" >
+      <p style="font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">No local download history recorded on this device</p>
+      <p style="font-size: 0.86rem; color: var(--text-muted); margin-bottom: 14px;">
+        Items you analyze and download are stored locally in your browser for quick re-access and can be cleared anytime.
       </p>
-    
+      <a href="/downloads/" class="btn-glass btn-sm btn-primary">Start Analyzing</a>
+    </div>
+
+    <div id="localHistoryGrid" class="history-card-grid" hidden></div>
   </div>
+
+  
 </div>
 
 
@@ -386,24 +429,31 @@
         </nav>
 
         <div class="footer-right-col">
-          <div class="lang-selector-wrap">
-            <button type="button" class="lang-selector-btn" aria-label="Language Selector" aria-expanded="false">
+          <div class="lang-selector-wrap" id="footerLangSelectorWrap">
+            <button type="button" class="lang-selector-btn" id="footerLangSelectorBtn" aria-label="Footer Language Selector" aria-expanded="false" aria-controls="footerLangDropdown">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10"></circle>
                 <line x1="2" y1="12" x2="22" y2="12"></line>
                 <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
               </svg>
-              <span>English (US)</span>
+              <span id="footerCurrentLangLabel">English (US)</span>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="6 9 12 15 18 9"></polyline>
               </svg>
             </button>
+            <div class="lang-dropdown" id="footerLangDropdown" role="menu">
+              <button type="button" class="lang-option is-active" data-lang="en" role="menuitem">English (US)</button>
+              <button type="button" class="lang-option" data-lang="es" role="menuitem">Español</button>
+              <button type="button" class="lang-option" data-lang="fr" role="menuitem">Français</button>
+              <button type="button" class="lang-option" data-lang="de" role="menuitem">Deutsch</button>
+              <button type="button" class="lang-option" data-lang="pt" role="menuitem">Português</button>
+            </div>
           </div>
         </div>
       </div>
 
       <div class="footer-bottom-row">
-        <span>&copy; 2026 InstaSave Pro. All rights reserved.</span>
+        <span>&copy; 2026 INSTASAVE HUB (InstaSave Pro). Independent tool — not affiliated with Instagram or Meta Platforms, Inc.</span>
         <div class="footer-legal-links">
           <a href="/privacy/">Privacy</a>
           <span>&bull;</span>

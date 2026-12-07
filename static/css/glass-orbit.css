@@ -1,8 +1,8 @@
 /* ==========================================================================
-   INSTASAVE PRO — LIGHT iOS-INSPIRED GLASS & AMBIENT SYSTEM
+   INSTASAVE PRO — DUAL-THEME GLASSMORPHISM & AMBIENT ATMOSPHERE SYSTEM
    ========================================================================== */
 
-/* Subtle Ambient Pastel Gradients on Clean Off-White */
+/* Subtle Ambient Pastel Gradients (Light Default) */
 .atmosphere-layer {
   position: fixed;
   inset: 0;
@@ -10,10 +10,19 @@
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(circle at 12% 10%, rgba(59, 130, 246, 0.05) 0%, transparent 42%),
-    radial-gradient(circle at 85% 18%, rgba(139, 92, 246, 0.05) 0%, transparent 44%),
-    radial-gradient(circle at 50% 80%, rgba(236, 72, 153, 0.03) 0%, transparent 50%),
+    radial-gradient(circle at 12% 10%, rgba(59, 130, 246, 0.06) 0%, transparent 42%),
+    radial-gradient(circle at 85% 18%, rgba(139, 92, 246, 0.06) 0%, transparent 44%),
+    radial-gradient(circle at 50% 80%, rgba(236, 72, 153, 0.04) 0%, transparent 50%),
     linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 40%, #F1F5F9 100%);
+  transition: background 300ms ease;
+}
+
+[data-theme="dark"] .atmosphere-layer {
+  background:
+    radial-gradient(circle at 14% 12%, rgba(37, 99, 235, 0.16) 0%, transparent 44%),
+    radial-gradient(circle at 86% 18%, rgba(124, 58, 237, 0.15) 0%, transparent 46%),
+    radial-gradient(circle at 50% 85%, rgba(236, 72, 153, 0.08) 0%, transparent 50%),
+    linear-gradient(180deg, #030712 0%, #070C1B 50%, #0B1120 100%);
 }
 
 .atmosphere-layer::after {
@@ -23,7 +32,7 @@
   height: 480px;
   top: -100px;
   right: -120px;
-  background: radial-gradient(ellipse at center, rgba(139, 92, 246, 0.04) 0%, rgba(59, 130, 246, 0.03) 45%, transparent 70%);
+  background: radial-gradient(ellipse at center, rgba(139, 92, 246, 0.05) 0%, rgba(59, 130, 246, 0.03) 45%, transparent 70%);
   filter: blur(80px);
 }
 
@@ -35,10 +44,10 @@
   display: none !important;
 }
 
-/* Light iOS Glassmorphism Panels */
+/* Futuristic iOS Glassmorphism Panels */
 .glass-panel {
   position: relative;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--surface-card);
   backdrop-filter: var(--blur-md);
   -webkit-backdrop-filter: var(--blur-md);
   border: 1px solid var(--border-hairline);
@@ -47,7 +56,8 @@
   transition:
     transform var(--duration-normal) var(--ease-out-expo),
     border-color var(--duration-normal) var(--ease-standard),
-    box-shadow var(--duration-normal) var(--ease-standard);
+    box-shadow var(--duration-normal) var(--ease-standard),
+    background-color var(--duration-normal) var(--ease-standard);
 }
 
 .glass-panel-interactive {
@@ -56,25 +66,25 @@
 
 .glass-panel-interactive:hover {
   transform: translateY(-3px);
-  border-color: rgba(59, 130, 246, 0.35);
+  border-color: var(--border-illuminated);
   box-shadow: var(--shadow-interactive);
 }
 
 .glass-subpanel {
-  background: #F8FAFC;
+  background: var(--surface-subtle);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
 }
 
-/* iOS Pastel Badges & Telemetry Pills */
+/* Badges & Telemetry Pills */
 .telemetry-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 4px 12px;
   border-radius: var(--radius-pill);
-  background: rgba(59, 130, 246, 0.06);
-  border: 1px solid rgba(59, 130, 246, 0.15);
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.22);
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--light-blue);
@@ -86,8 +96,8 @@
   align-items: center;
   padding: 3px 10px;
   border-radius: var(--radius-pill);
-  background: rgba(139, 92, 246, 0.08);
-  border: 1px solid rgba(139, 92, 246, 0.18);
+  background: rgba(139, 92, 246, 0.1);
+  border: 1px solid rgba(139, 92, 246, 0.24);
   color: var(--light-violet);
   font-size: 0.74rem;
   font-weight: 600;
@@ -99,7 +109,7 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: #F1F5F9;
+  background: var(--surface-control);
   border: 1px solid var(--border-hairline);
   font-size: 0.72rem;
   font-weight: 600;
@@ -124,12 +134,22 @@
 
 .status-dot-emerald {
   background-color: #10B981;
-  box-shadow: 0 0 6px rgba(16, 185, 129, 0.4);
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
 }
 
 .status-dot-cyan {
   background-color: #0284C7;
-  box-shadow: 0 0 6px rgba(2, 132, 199, 0.4);
+  box-shadow: 0 0 6px rgba(2, 132, 199, 0.45);
+}
+
+.status-dot-amber {
+  background-color: #F59E0B;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.45);
+}
+
+.status-dot-rose {
+  background-color: #F43F5E;
+  box-shadow: 0 0 6px rgba(244, 63, 94, 0.45);
 }
 
 /* Subtle Gradient Text Highlight */
@@ -141,7 +161,7 @@
   display: inline-block;
 }
 
-/* Scroll Reveal States (Safe by Default: visible immediately, smooth progressive entrance) */
+/* Scroll Reveal States */
 .reveal-item {
   opacity: 1;
   transform: none;

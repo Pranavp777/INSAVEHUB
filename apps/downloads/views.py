@@ -17,6 +17,7 @@ from apps.downloads.services import (
     authorize_and_complete_download,
     build_download_artifact_payload,
     build_download_zip_payload,
+    build_download_zip_payload_with_report,
     ensure_default_tools,
 )
 
@@ -284,6 +285,7 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
     is_zip = request.GET.get("zip") == "1"
     raw_item = request.GET.get("item")
     item_index = int(raw_item) if raw_item and raw_item.isdigit() else None
+    output_format = request.GET.get("format", "original").strip().lower()
 
     if is_preview:
         actor_q = _build_actor_filter(request)
@@ -299,6 +301,7 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
             payload_bytes, mime_type, filename = build_download_artifact_payload(
                 preview_download,
                 item_index=item_index,
+                output_format=output_format,
             )
         except Exception as exc:
             return HttpResponse(
@@ -351,13 +354,15 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
             }
         )
 
+    zip_warnings = []
     try:
         if is_zip:
-            payload_bytes, mime_type, filename = build_download_zip_payload(download)
+            payload_bytes, mime_type, filename, zip_warnings = build_download_zip_payload_with_report(download)
         else:
             payload_bytes, mime_type, filename = build_download_artifact_payload(
                 download,
                 item_index=item_index,
+                output_format=output_format,
             )
     except Exception as exc:
         if is_json_request(request):
@@ -379,7 +384,11 @@ def execute_download_view(request: HttpRequest, token: str) -> HttpResponse:
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response["Content-Length"] = str(len(payload_bytes))
     response["Access-Control-Allow-Origin"] = "*"
-    response["Access-Control-Expose-Headers"] = "Content-Disposition, Content-Length"
+    expose_headers = "Content-Disposition, Content-Length"
+    if zip_warnings:
+        response["X-Insave-Zip-Warnings"] = ",".join(str(idx) for idx in zip_warnings)
+        expose_headers += ", X-Insave-Zip-Warnings"
+    response["Access-Control-Expose-Headers"] = expose_headers
     return response
 
 

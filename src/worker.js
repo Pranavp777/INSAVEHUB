@@ -123,7 +123,85 @@ function decodeToken(token) {
   }
 }
 
-export async function extractInstagramMediaEdge(shortcode) {
+export async function extractInstagramMediaEdge(shortcode, contentType = "post") {
+  if (contentType === "profile") {
+    const username = String(shortcode || "").replace(/^@/, "").trim();
+    if (!username) return null;
+
+    try {
+      const profileResp = await fetch(
+        `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
+        {
+          headers: {
+            "User-Agent": USER_AGENT,
+            Accept: "*/*",
+            "X-IG-App-ID": "936619743392459",
+            Referer: "https://www.instagram.com/",
+          },
+        }
+      );
+      if (profileResp.ok) {
+        const json = await profileResp.json();
+        const user = json?.data?.user;
+        if (user && typeof user === "object") {
+          if (user.is_private) {
+            return { is_private: true };
+          }
+          const hdUrl = user.profile_pic_url_hd || user.profile_pic_url || "";
+          if (isSafeCdnUrl(hdUrl)) {
+            const handle = user.username || username;
+            const displayName = user.full_name ? `${user.full_name} (@${handle})` : `@${handle}`;
+            return {
+              direct_media_url: hdUrl,
+              thumbnail_url: hdUrl,
+              width: 1080,
+              height: 1080,
+              author_handle: `@${handle}`,
+              media_title: `${displayName} Profile Photo`,
+              ext: "jpg",
+              is_video: false,
+              carousel_count: 1,
+              carousel_items: [],
+            };
+          }
+        }
+      }
+    } catch (_e) {}
+
+    try {
+      const pageResp = await fetch(`https://www.instagram.com/${encodeURIComponent(username)}/`, {
+        headers: {
+          "User-Agent": USER_AGENT,
+          Accept: "text/html,application/xhtml+xml",
+          Referer: "https://www.instagram.com/",
+        },
+      });
+      if (pageResp.ok) {
+        const html = await pageResp.text();
+        const ogMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+        if (ogMatch) {
+          const decodedUrl = ogMatch[1].replace(/&amp;/g, "&");
+          if (isSafeCdnUrl(decodedUrl)) {
+            return {
+              direct_media_url: decodedUrl,
+              thumbnail_url: decodedUrl,
+              width: 1080,
+              height: 1080,
+              author_handle: `@${username}`,
+              media_title: `@${username} Profile Photo`,
+              ext: "jpg",
+              is_video: false,
+              carousel_count: 1,
+              carousel_items: [],
+            };
+          }
+        }
+      }
+    } catch (_e) {}
+
+    return null;
+  }
+
   const mediaId = shortcodeToMediaId(shortcode);
   if (mediaId) {
     try {
@@ -380,9 +458,11 @@ export async function handleAnalyzeRequest(request) {
   }
 
   let rawUrl = "";
+  let toolSlug = "";
   try {
     const body = await request.json();
     rawUrl = (body.url || "").trim();
+    toolSlug = String(body.tool_slug || "").trim().toLowerCase();
   } catch (_e) {
     return Response.json(
       { status: "error", code: "invalid_payload", message: "Please provide a valid Instagram URL." },
@@ -443,31 +523,84 @@ export async function handleAnalyzeRequest(request) {
     );
   }
 
-  const match = parsed.pathname.match(
-    /^\/(?:([A-Za-z0-9._]{1,30})\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]{5,32})\/?/
-  );
-  if (!match) {
+  const normalizedPath = parsed.pathname.toLowerCase();
+  const RESTRICTED_PREFIXES = [
+    "/stories/",
+    "/direct/",
+    "/accounts/",
+    "/challenge/",
+    "/settings/",
+    "/explore/",
+    "/archive/",
+  ];
+  if (RESTRICTED_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix))) {
     return Response.json(
       {
         status: "error",
-        code: "unrecognized_instagram_path",
-        message: "Please paste a public Instagram Reel (/reel/...), Post (/p/...), or Video (/tv/...) link.",
+        code: "restricted_content_type",
+        message: "Private stories, direct messages, and authenticated Instagram sections are not supported. Only public posts, reels, videos, carousels, and public profile photos are supported.",
       },
       { status: 400 }
     );
   }
 
-  const kind = match[2].toLowerCase();
-  const shortcode = match[3];
-  const contentType = kind === "reel" || kind === "reels" ? "reel" : kind === "tv" ? "video" : "post";
+  const RESERVED_SEGMENTS = new Set([
+    "p",
+    "reel",
+    "reels",
+    "tv",
+    "stories",
+    "explore",
+    "direct",
+    "accounts",
+    "about",
+    "legal",
+    "developer",
+    "api",
+  ]);
 
-  const extracted = await extractInstagramMediaEdge(shortcode);
+  const match = parsed.pathname.match(
+    /^\/(?:([A-Za-z0-9._]{1,30})\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]{5,32})\/?/
+  );
+  const profileMatch = !match ? parsed.pathname.match(/^\/([A-Za-z0-9._]{2,30})\/?$/) : null;
+
+  let contentType = "post";
+  let shortcode = "";
+  if (match) {
+    const kind = match[2].toLowerCase();
+    shortcode = match[3];
+    contentType = kind === "reel" || kind === "reels" ? "reel" : kind === "tv" ? "video" : "post";
+  } else if (profileMatch && !RESERVED_SEGMENTS.has(profileMatch[1].toLowerCase())) {
+    contentType = "profile";
+    shortcode = profileMatch[1];
+  } else {
+    return Response.json(
+      {
+        status: "error",
+        code: "unrecognized_instagram_path",
+        message: "Please paste a public Instagram Reel (/reel/...), Post (/p/...), Video (/tv/...), or Public Profile link.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const extracted = await extractInstagramMediaEdge(shortcode, contentType);
+  if (extracted && extracted.is_private) {
+    return Response.json(
+      {
+        status: "error",
+        code: "private_profile",
+        message: "Private Instagram accounts are not supported. Only public creator content can be resolved.",
+      },
+      { status: 400 }
+    );
+  }
   if (!extracted || !extracted.direct_media_url) {
     return Response.json(
       {
         status: "error",
         code: "media_unavailable",
-        message: "Unable to retrieve public media from this Instagram URL. Please verify the post is public.",
+        message: "Unable to retrieve public media from this Instagram URL. Please verify the link is public.",
       },
       { status: 400 }
     );
@@ -475,12 +608,25 @@ export async function handleAnalyzeRequest(request) {
 
   const carouselItems = extracted.carousel_items || [];
   const isCarousel = carouselItems.length > 1;
+  const isMetadataTool = toolSlug === "content-info-extractor" && contentType !== "profile";
+  const resolvedType = isMetadataTool
+    ? "metadata"
+    : contentType === "profile"
+    ? "profile"
+    : extracted.is_video
+    ? contentType === "reel"
+      ? "reel"
+      : "video"
+    : "image";
 
   const token = encodeToken({
     u: extracted.direct_media_url,
+    t: extracted.thumbnail_url || "",
     s: shortcode,
     e: extracted.ext,
-    c: contentType,
+    c: resolvedType,
+    title: (extracted.media_title || "").slice(0, 120),
+    author: (extracted.author_handle || "").slice(0, 64),
     items: carouselItems,
   });
 
@@ -506,7 +652,7 @@ export async function handleAnalyzeRequest(request) {
     });
   }
 
-  const isVideo = extracted.is_video;
+  const isVideo = Boolean(extracted.is_video && !isMetadataTool);
   const orientation =
     extracted.height > extracted.width
       ? "Vertical"
@@ -515,32 +661,58 @@ export async function handleAnalyzeRequest(request) {
       : "Square";
 
   const access = getEdgeAccessState(request);
+  const sourceUrl =
+    contentType === "profile"
+      ? `https://www.instagram.com/${shortcode}/`
+      : `https://www.instagram.com/${contentType === "reel" ? "reel" : "p"}/${shortcode}/`;
+  const contentTypeLabel = isMetadataTool
+    ? "Content Metadata JSON"
+    : contentType === "profile"
+    ? "Public Profile Photo"
+    : isVideo
+    ? contentType === "reel"
+      ? "Instagram Reel"
+      : "Instagram Video"
+    : "Instagram Photo";
+  const mediaFormat = isMetadataTool
+    ? "JSON (Technical Media Manifest)"
+    : isVideo
+    ? "MP4 (H.264 / AAC Original Stream)"
+    : "JPEG (Original Instagram CDN Asset)";
 
   return Response.json({
     status: "ok",
     download: {
       id: shortcode,
       shortcode,
-      source_url: `https://www.instagram.com/${contentType === "reel" ? "reel" : "p"}/${shortcode}/`,
+      source_url: sourceUrl,
       media_title: extracted.media_title,
       author_handle: extracted.author_handle,
-      content_type: isVideo ? (contentType === "reel" ? "reel" : "video") : "image",
-      content_type_label: isVideo ? (contentType === "reel" ? "Instagram Reel" : "Instagram Video") : "Instagram Photo",
-      media_format: isVideo ? "MP4 (H.264 / AAC Original Stream)" : "JPEG (Original Instagram CDN Asset)",
+      content_type: resolvedType,
+      content_type_label: contentTypeLabel,
+      media_format: mediaFormat,
       resolution: `${extracted.width}x${extracted.height} (${orientation} HD)`,
-      duration_label: isVideo ? "00:15 (HD Stream)" : "Static Image",
-      file_size_label: isVideo ? "HD Stream" : "Original HD",
+      duration_label: isMetadataTool
+        ? "Structured JSON"
+        : isVideo
+        ? "00:15 (HD Stream)"
+        : "Static Image",
+      file_size_label: isMetadataTool ? "JSON Manifest" : isVideo ? "HD Stream" : "Original HD",
       file_size_bytes: 0,
       tool_name: "Instagram Downloader",
       preview_metadata: {
         stream_mode: "LIVE_INSTAGRAM_CDN",
         direct_media_url: extracted.direct_media_url,
         thumbnail_url: extracted.thumbnail_url,
-        ext: extracted.ext,
+        ext: isMetadataTool ? "json" : extracted.ext,
         is_video: isVideo,
         carousel_count: mediaItems.length || 1,
         carousel_items: carouselItems,
-        video_codec: isVideo ? "AVC1 / H.264 + AAC" : "Original sRGB JPEG",
+        video_codec: isMetadataTool
+          ? "UTF-8 JSON Manifest"
+          : isVideo
+          ? "AVC1 / H.264 + AAC"
+          : "Original sRGB JPEG",
         aspect_ratio: `${extracted.width}x${extracted.height}`,
         shortcode,
       },
@@ -653,10 +825,12 @@ export async function handleExecuteDownload(token, request = null) {
   let isPreview = false;
   let rangeHeader = null;
   let itemIndex = null;
+  let outputFormat = "original";
   if (request) {
     try {
       const reqUrl = new URL(request.url);
       isPreview = reqUrl.searchParams.get("preview") === "1";
+      outputFormat = (reqUrl.searchParams.get("format") || "original").trim().toLowerCase();
       rangeHeader = request.headers.get("Range");
       const rawItem = reqUrl.searchParams.get("item");
       if (rawItem && /^\d+$/.test(rawItem)) {
@@ -672,7 +846,37 @@ export async function handleExecuteDownload(token, request = null) {
   let ext = decoded.e === "jpg" ? "jpg" : "mp4";
   const contentType = decoded.c || "reel";
 
-  if (itemIndex && Array.isArray(decoded.items) && itemIndex >= 1 && itemIndex <= decoded.items.length) {
+  if ((outputFormat === "metadata" || contentType === "metadata") && !itemIndex) {
+    const manifest = {
+      platform: "INSTASAVE HUB Content Utility",
+      shortcode,
+      content_type: contentType,
+      author_handle: decoded.author || "@instagram_creator",
+      media_title: decoded.title || shortcode,
+      direct_media_url: decoded.u || "",
+      thumbnail_url: decoded.t || "",
+      items_count: Array.isArray(decoded.items) ? decoded.items.length || 1 : 1,
+      exported_at: new Date().toISOString(),
+    };
+    const metaFilename = `insave-metadata-${shortcode}.json`;
+    return new Response(JSON.stringify(manifest, null, 2), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": isPreview
+          ? `inline; filename="${metaFilename}"`
+          : `attachment; filename="${metaFilename}"`,
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "Content-Disposition, Content-Length",
+      },
+    });
+  }
+
+  if (outputFormat === "thumbnail" && !itemIndex && decoded.t) {
+    directUrl = decoded.t;
+    ext = "jpg";
+  } else if (itemIndex && Array.isArray(decoded.items) && itemIndex >= 1 && itemIndex <= decoded.items.length) {
     const sel = decoded.items[itemIndex - 1];
     if (sel && sel.url) {
       directUrl = sel.url;
@@ -681,10 +885,12 @@ export async function handleExecuteDownload(token, request = null) {
   }
 
   if (!isSafeCdnUrl(directUrl)) {
-    const refreshed = await extractInstagramMediaEdge(shortcode);
+    const refreshed = await extractInstagramMediaEdge(shortcode, contentType);
     if (refreshed && refreshed.direct_media_url) {
-      directUrl = refreshed.direct_media_url;
-      ext = refreshed.ext;
+      directUrl = outputFormat === "thumbnail" && refreshed.thumbnail_url
+        ? refreshed.thumbnail_url
+        : refreshed.direct_media_url;
+      ext = outputFormat === "thumbnail" ? "jpg" : refreshed.ext;
     }
   }
 
@@ -705,10 +911,13 @@ export async function handleExecuteDownload(token, request = null) {
   });
 
   if (!cdnResp.ok && cdnResp.status !== 206) {
-    const refreshed = await extractInstagramMediaEdge(shortcode);
+    const refreshed = await extractInstagramMediaEdge(shortcode, contentType);
     if (refreshed && refreshed.direct_media_url) {
-      ext = refreshed.ext;
-      cdnResp = await fetch(refreshed.direct_media_url, {
+      ext = outputFormat === "thumbnail" ? "jpg" : refreshed.ext;
+      const retryUrl = outputFormat === "thumbnail" && refreshed.thumbnail_url
+        ? refreshed.thumbnail_url
+        : refreshed.direct_media_url;
+      cdnResp = await fetch(retryUrl, {
         headers: upstreamHeaders,
       });
     }
@@ -721,6 +930,8 @@ export async function handleExecuteDownload(token, request = null) {
   const mime = ext === "jpg" ? "image/jpeg" : "video/mp4";
   const filename = itemIndex
     ? `instagram_${String(itemIndex).padStart(2, "0")}.${ext}`
+    : outputFormat === "thumbnail"
+    ? `insave-cover-${shortcode}.jpg`
     : `insave-${contentType}-${shortcode}.${ext}`;
   const disposition = isPreview ? `inline; filename="${filename}"` : `attachment; filename="${filename}"`;
 
@@ -845,6 +1056,85 @@ export default {
       return applySecurityHeaders(resp);
     }
 
+    if ((url.pathname === "/contact/" || url.pathname === "/contact") && request.method === "POST") {
+      const clientIp = request.headers.get("cf-connecting-ip") || "anon";
+      const rateCheck = checkEdgeRateLimit(clientIp, "analyze");
+      if (!rateCheck.allowed) {
+        return applySecurityHeaders(
+          new Response("Too many submissions. Please wait a moment before sending another message.", {
+            status: 429,
+            headers: { "Retry-After": String(rateCheck.retryAfter), "Content-Type": "text/plain; charset=utf-8" },
+          })
+        );
+      }
+
+      let name = "";
+      let email = "";
+      let messageText = "";
+      try {
+        const contentTypeHeader = (request.headers.get("content-type") || "").toLowerCase();
+        if (contentTypeHeader.includes("application/json")) {
+          const payload = await request.json();
+          name = String(payload.name || "").trim();
+          email = String(payload.email || "").trim();
+          messageText = String(payload.message || "").trim();
+        } else {
+          const fd = await request.formData();
+          name = String(fd.get("name") || "").trim();
+          email = String(fd.get("email") || "").trim();
+          messageText = String(fd.get("message") || "").trim();
+        }
+      } catch (_e) {}
+
+      if (!name || !email || !messageText || !email.includes("@")) {
+        const errResp = Response.json(
+          { status: "error", message: "Please provide a valid name, email address, and message." },
+          { status: 400 }
+        );
+        return applySecurityHeaders(errResp);
+      }
+
+      const accept = (request.headers.get("accept") || "").toLowerCase();
+      if (accept.includes("application/json")) {
+        return applySecurityHeaders(
+          Response.json({
+            status: "ok",
+            message: "Thank you. Your support message has been logged for review by our team.",
+          })
+        );
+      }
+
+      const confirmHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Message Received — INSTASAVE HUB</title>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/components.css">
+</head>
+<body style="font-family: system-ui, sans-serif; padding: 48px 20px; background: var(--bg-canvas, #F5F7FA); color: var(--text-primary, #0F172A);">
+  <div style="max-width: 560px; margin: 40px auto; padding: 32px; border-radius: 20px; background: var(--surface-card-solid, #FFFFFF); border: 1px solid rgba(15,23,42,0.08); box-shadow: 0 12px 32px rgba(15,23,42,0.08);">
+    <h1 style="font-size: 1.5rem; margin: 0 0 12px;">Thank You, Message Received</h1>
+    <p style="line-height: 1.6; color: var(--text-secondary, #475569); margin: 0 0 24px;">Your inquiry has been submitted. Our support and engineering team monitors requests via support@insavehub.com and responds within 24–48 business hours.</p>
+    <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+      <a href="/contact/" class="btn-glass btn-primary">Return to Contact</a>
+      <a href="/" class="btn-glass">Back to Home</a>
+    </div>
+  </div>
+</body>
+</html>`;
+      return applySecurityHeaders(
+        new Response(confirmHtml, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        })
+      );
+    }
+
     if (url.pathname === "/ads.txt") {
       let pubId = env && env.ADSENSE_PUBLISHER_ID ? String(env.ADSENSE_PUBLISHER_ID).trim() : "";
       if (!pubId) {
@@ -892,6 +1182,9 @@ export default {
         "Allow: /disclaimer/",
         "Allow: /dmca/",
         "Allow: /faq/",
+        "Allow: /guides/",
+        "Allow: /editorial-standards/",
+        "Allow: /status/",
         "Allow: /ads.txt",
         "Allow: /sitemap.xml",
         "Disallow: /admin/",

@@ -25,7 +25,7 @@ svg {
   justify-content: center;
   width: 42px;
   height: 42px;
-  background: #FFFFFF;
+  background: var(--surface-card-solid);
   border: 1px solid var(--border-hairline);
   border-radius: 50%;
   color: var(--text-primary);
@@ -37,7 +37,7 @@ svg {
 
 .mobile-menu-toggle:hover,
 .mobile-menu-toggle:active {
-  background: #F8FAFC;
+  background: var(--surface-card-hover);
   border-color: var(--border-subtle);
 }
 
@@ -49,13 +49,13 @@ svg {
   left: var(--space-4);
   right: var(--space-4);
   z-index: 150;
-  background: rgba(255, 255, 255, 0.98);
+  background: var(--surface-drawer);
   backdrop-filter: var(--blur-lg);
   -webkit-backdrop-filter: var(--blur-lg);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: var(--space-6);
-  box-shadow: 0 20px 48px -8px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--shadow-ambient);
   max-height: calc(100vh - 100px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -276,7 +276,7 @@ body.nav-drawer-open {
     scroll-snap-align: start;
     padding: var(--space-3) 8px;
     border-radius: 14px;
-    background: #F8FAFC;
+    background: var(--surface-subtle);
     border: 1px solid var(--border-hairline);
   }
 

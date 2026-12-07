@@ -8,6 +8,34 @@
 
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const STORAGE_KEY_24H = "instasave_24h_access";
+  const STORAGE_KEY_THEME = "instasave_theme";
+  const STORAGE_KEY_LANG = "instasave_lang";
+
+  const I18N_DICTIONARY = {
+    en: {
+      heroLead: "Save public Instagram videos, reels, photos, carousels, and profile avatars \u2014 quickly, securely, and in original quality.",
+    },
+    es: {
+      heroLead: "Guarda videos, reels, fotos, carruseles y avatares p\u00fablicos de Instagram \u2014 r\u00e1pido, seguro y en calidad original.",
+    },
+    fr: {
+      heroLead: "Enregistrez des vid\u00e9os, reels, photos, carrousels et avatars publics Instagram \u2014 rapidement, s\u00fbrement et en qualit\u00e9 d'origine.",
+    },
+    de: {
+      heroLead: "Speichere \u00f6ffentliche Instagram-Videos, Reels, Fotos, Karussells und Profilbilder \u2014 schnell, sicher und in Originalqualit\u00e4t.",
+    },
+    pt: {
+      heroLead: "Salve v\u00eddeos, reels, fotos, carross\u00e9is e avatares p\u00fablicos do Instagram \u2014 com rapidez, seguran\u00e7a e qualidade original.",
+    },
+  };
+
+  const LANG_FULL_NAMES = {
+    en: "English (US)",
+    es: "Espa\u00f1ol",
+    fr: "Fran\u00e7ais",
+    de: "Deutsch",
+    pt: "Portugu\u00eas",
+  };
 
   function initScrollReveal() {
     const items = document.querySelectorAll(".reveal-item");
@@ -336,35 +364,164 @@
     });
   }
 
+  function initThemeToggle() {
+    const desktopBtn = document.getElementById("themeToggleBtn");
+    const mobileBtn = document.getElementById("themeToggleMobileBtn");
+    const root = document.documentElement;
+
+    function getCurrentTheme() {
+      const attr = root.getAttribute("data-theme");
+      if (attr === "dark" || attr === "light") return attr;
+      try {
+        const stored = localStorage.getItem(STORAGE_KEY_THEME);
+        if (stored === "dark" || stored === "light") return stored;
+      } catch (e) {}
+      return "light";
+    }
+
+    function applyTheme(nextTheme, persist) {
+      const normalized = nextTheme === "dark" ? "dark" : "light";
+      root.setAttribute("data-theme", normalized);
+      root.style.colorScheme = normalized;
+
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) {
+        themeMeta.setAttribute("content", normalized === "dark" ? "#0b1120" : "#007AFF");
+      }
+
+      if (desktopBtn) {
+        desktopBtn.setAttribute("aria-pressed", normalized === "dark" ? "true" : "false");
+        desktopBtn.setAttribute(
+          "title",
+          normalized === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"
+        );
+      }
+
+      if (mobileBtn) {
+        mobileBtn.setAttribute("aria-pressed", normalized === "dark" ? "true" : "false");
+        const labelSpan = mobileBtn.querySelector("span");
+        if (labelSpan) {
+          labelSpan.textContent =
+            normalized === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme";
+        }
+      }
+
+      if (persist) {
+        try {
+          localStorage.setItem(STORAGE_KEY_THEME, normalized);
+        } catch (e) {}
+      }
+    }
+
+    applyTheme(getCurrentTheme(), false);
+
+    function toggleTheme() {
+      const current = getCurrentTheme();
+      applyTheme(current === "dark" ? "light" : "dark", true);
+    }
+
+    if (desktopBtn) {
+      desktopBtn.addEventListener("click", toggleTheme);
+    }
+    if (mobileBtn) {
+      mobileBtn.addEventListener("click", toggleTheme);
+    }
+  }
+
   function initLanguageDropdown() {
-    const btn = document.getElementById("langSelectorBtn");
-    const dropdown = document.getElementById("langDropdown");
-    const label = document.getElementById("currentLangLabel");
-    if (!btn || !dropdown) return;
+    const menus = [
+      {
+        btn: document.getElementById("langSelectorBtn"),
+        dropdown: document.getElementById("langDropdown"),
+        label: document.getElementById("currentLangLabel"),
+        mode: "short",
+      },
+      {
+        btn: document.getElementById("footerLangSelectorBtn"),
+        dropdown: document.getElementById("footerLangDropdown"),
+        label: document.getElementById("footerCurrentLangLabel"),
+        mode: "full",
+      },
+    ].filter((m) => m.btn && m.dropdown);
 
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const isOpen = dropdown.classList.toggle("is-open");
-      btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
-    });
+    if (!menus.length) return;
 
-    dropdown.querySelectorAll(".lang-option").forEach((opt) => {
-      opt.addEventListener("click", () => {
-        dropdown.querySelectorAll(".lang-option").forEach((o) => o.classList.remove("is-active"));
-        opt.classList.add("is-active");
-        const langCode = opt.getAttribute("data-lang") || "en";
-        if (label) label.textContent = langCode.toUpperCase();
-        dropdown.classList.remove("is-open");
-        btn.setAttribute("aria-expanded", "false");
+    function applyLanguage(langCode, persist) {
+      const safeCode = I18N_DICTIONARY[langCode] ? langCode : "en";
+      const dict = I18N_DICTIONARY[safeCode];
+
+      menus.forEach((m) => {
+        m.dropdown.querySelectorAll(".lang-option").forEach((opt) => {
+          const isMatch = opt.getAttribute("data-lang") === safeCode;
+          opt.classList.toggle("is-active", isMatch);
+        });
+        if (m.label) {
+          m.label.textContent =
+            m.mode === "full" ? LANG_FULL_NAMES[safeCode] || "English (US)" : safeCode.toUpperCase();
+        }
+      });
+
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const key = el.getAttribute("data-i18n");
+        if (key && dict && dict[key]) {
+          el.textContent = dict[key];
+        }
+      });
+
+      if (persist) {
+        try {
+          localStorage.setItem(STORAGE_KEY_LANG, safeCode);
+        } catch (e) {}
+      }
+    }
+
+    function closeAllMenus(exceptDropdown) {
+      menus.forEach((m) => {
+        if (m.dropdown !== exceptDropdown) {
+          m.dropdown.classList.remove("is-open");
+          m.btn.setAttribute("aria-expanded", "false");
+        }
+      });
+    }
+
+    menus.forEach((m) => {
+      m.btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeAllMenus(m.dropdown);
+        const isOpen = m.dropdown.classList.toggle("is-open");
+        m.btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      });
+
+      m.dropdown.querySelectorAll(".lang-option").forEach((opt) => {
+        opt.addEventListener("click", () => {
+          const langCode = opt.getAttribute("data-lang") || "en";
+          applyLanguage(langCode, true);
+          closeAllMenus(null);
+        });
       });
     });
 
     document.addEventListener("click", (e) => {
-      if (!btn.contains(e.target) && !dropdown.contains(e.target)) {
-        dropdown.classList.remove("is-open");
-        btn.setAttribute("aria-expanded", "false");
+      const clickedInside = menus.some(
+        (m) => m.btn.contains(e.target) || m.dropdown.contains(e.target)
+      );
+      if (!clickedInside) {
+        closeAllMenus(null);
       }
     });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeAllMenus(null);
+      }
+    });
+
+    try {
+      const savedLang = localStorage.getItem(STORAGE_KEY_LANG);
+      if (savedLang && I18N_DICTIONARY[savedLang]) {
+        applyLanguage(savedLang, false);
+      }
+    } catch (e) {}
   }
 
   function initPwaAppInstaller() {
@@ -374,6 +531,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    initThemeToggle();
     initScrollReveal();
     initAmbientParticles();
     initFeatureCardPreviews();

@@ -14,12 +14,317 @@
   const STORAGE_KEY_24H = "instasave_24h_access";
   const STORAGE_KEY_FIRST_DL = "instasave_first_dl_done";
   const STORAGE_KEY_LAST_DL = "instasave_last_download";
+  const STORAGE_KEY_LOCAL_HISTORY = "instasave_local_history_v1";
+  const MAX_LOCAL_HISTORY_ITEMS = 24;
 
   function getCsrfToken() {
     const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
     if (input && input.value) return input.value;
     const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
     return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  async function getJSZip() {
+    if (window.JSZip) return window.JSZip;
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/static/js/vendor/jszip.min.js";
+      script.onload = () => {
+        if (window.JSZip) resolve(window.JSZip);
+        else reject(new Error("JSZip unavailable"));
+      };
+      script.onerror = () => {
+        const cdnScript = document.createElement("script");
+        cdnScript.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+        cdnScript.onload = () => {
+          if (window.JSZip) resolve(window.JSZip);
+          else reject(new Error("JSZip CDN unavailable"));
+        };
+        cdnScript.onerror = () => reject(new Error("Failed to load ZIP library."));
+        document.head.appendChild(cdnScript);
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = blobUrl;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => {
+      if (link.parentNode) link.parentNode.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    }, 15000);
+  }
+
+  function isSafeHttpUrl(url) {
+    return typeof url === "string" && (/^https?:\/\//i.test(url) || url.startsWith("/"));
+  }
+
+  function readLocalHistory() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_LOCAL_HISTORY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x) => x && x.shortcode && x.source_url) : [];
+    } catch (_e) {
+      return [];
+    }
+  }
+
+  function writeLocalHistory(items) {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY_LOCAL_HISTORY,
+        JSON.stringify(items.slice(0, MAX_LOCAL_HISTORY_ITEMS))
+      );
+    } catch (_e) {}
+  }
+
+  function saveLocalHistoryEntry(dl) {
+    if (!dl || !dl.shortcode || !dl.source_url) return;
+    const meta = dl.preview_metadata || {};
+    const entry = {
+      shortcode: String(dl.shortcode).slice(0, 64),
+      content_type: String(dl.content_type || "video"),
+      content_type_label: String(dl.content_type_label || "Instagram Media"),
+      author_handle: String(dl.author_handle || "public_creator"),
+      media_title: String(dl.media_title || dl.shortcode),
+      resolution: String(dl.resolution || "Original"),
+      file_size_label: String(dl.file_size_label || "Original"),
+      media_format: String(dl.media_format || "MP4"),
+      source_url: String(dl.source_url),
+      thumbnail_url: isSafeHttpUrl(meta.thumbnail_url) ? meta.thumbnail_url : "",
+      is_carousel: Boolean(dl.is_carousel),
+      item_count: Number(dl.item_count || 1),
+      saved_at: new Date().toISOString(),
+    };
+    const key = `${entry.shortcode}|${entry.content_type}`;
+    const existing = readLocalHistory().filter((item) => `${item.shortcode}|${item.content_type}` !== key);
+    existing.unshift(entry);
+    writeLocalHistory(existing);
+    renderLocalHistoryViews();
+  }
+
+  function removeLocalHistoryEntry(shortcode, contentType) {
+    const key = `${shortcode}|${contentType}`;
+    const next = readLocalHistory().filter((item) => `${item.shortcode}|${item.content_type}` !== key);
+    writeLocalHistory(next);
+    renderLocalHistoryViews();
+  }
+
+  function clearAllLocalHistory() {
+    try {
+      localStorage.removeItem(STORAGE_KEY_LOCAL_HISTORY);
+    } catch (_e) {}
+    renderLocalHistoryViews();
+  }
+
+  function reAnalyzeHistoryUrl(sourceUrl) {
+    const input = document.getElementById("instagramUrlInput");
+    const form = document.getElementById("instagramAnalyzerForm");
+    if (input && form && sourceUrl) {
+      input.value = sourceUrl;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const wrap = document.getElementById("videoDownloader") || form;
+      wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => {
+        if (typeof form.requestSubmit === "function") form.requestSubmit();
+        else form.dispatchEvent(new Event("submit", { cancelable: true }));
+      }, 260);
+    } else if (sourceUrl) {
+      window.location.href = `/downloads/?url=${encodeURIComponent(sourceUrl)}`;
+    }
+  }
+
+  function buildThumbFallbackIcon(contentType) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("width", "26");
+    svg.setAttribute("height", "26");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    if (contentType === "photo" || contentType === "image" || contentType === "profile") {
+      svg.innerHTML = '<rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline>';
+    } else {
+      svg.innerHTML = '<polygon points="6,4 20,12 6,20"></polygon>';
+    }
+    return svg;
+  }
+
+  function renderLocalHistoryViews() {
+    const items = readLocalHistory();
+
+    // 1. Home Page Recent Local Downloads Grid
+    const homeGrid = document.getElementById("localRecentGrid");
+    const homeEmpty = document.getElementById("localRecentEmpty");
+    const homeClearBtn = document.getElementById("clearLocalHistoryHomeBtn");
+    if (homeGrid || homeEmpty) {
+      if (items.length === 0) {
+        if (homeGrid) {
+          homeGrid.hidden = true;
+          homeGrid.replaceChildren();
+        }
+        if (homeEmpty) homeEmpty.hidden = false;
+        if (homeClearBtn) homeClearBtn.hidden = true;
+      } else {
+        if (homeEmpty) homeEmpty.hidden = true;
+        if (homeClearBtn) homeClearBtn.hidden = false;
+        if (homeGrid) {
+          homeGrid.hidden = false;
+          homeGrid.replaceChildren();
+          items.slice(0, 8).forEach((entry) => {
+            const card = document.createElement("article");
+            card.className = "recent-card";
+
+            const thumbWrap = document.createElement("div");
+            thumbWrap.className = "recent-thumb-wrap";
+            if (entry.thumbnail_url) {
+              const img = document.createElement("img");
+              img.className = "recent-thumb-img";
+              img.src = entry.thumbnail_url;
+              img.alt = entry.media_title;
+              img.loading = "lazy";
+              img.referrerPolicy = "no-referrer";
+              img.onerror = () => {
+                img.remove();
+                thumbWrap.appendChild(buildThumbFallbackIcon(entry.content_type));
+              };
+              thumbWrap.appendChild(img);
+            } else {
+              thumbWrap.appendChild(buildThumbFallbackIcon(entry.content_type));
+            }
+
+            const badge = document.createElement("span");
+            badge.className = "recent-thumb-badge";
+            badge.textContent = entry.is_carousel
+              ? `Carousel (${entry.item_count})`
+              : (entry.content_type || "media").toUpperCase();
+            thumbWrap.appendChild(badge);
+
+            const infoRow = document.createElement("div");
+            infoRow.className = "recent-info-row";
+
+            const textCol = document.createElement("div");
+            textCol.style.minWidth = "0";
+            const userEl = document.createElement("div");
+            userEl.className = "recent-username";
+            userEl.textContent = entry.author_handle && !entry.author_handle.startsWith("@")
+              ? `@${entry.author_handle}`
+              : entry.author_handle || entry.shortcode;
+            const sizeEl = document.createElement("div");
+            sizeEl.className = "recent-filesize";
+            sizeEl.textContent = `${entry.media_format} \u2022 ${entry.file_size_label}`;
+            textCol.appendChild(userEl);
+            textCol.appendChild(sizeEl);
+
+            const reBtn = document.createElement("button");
+            reBtn.type = "button";
+            reBtn.className = "recent-action-icon";
+            reBtn.title = "Load and re-analyze URL";
+            reBtn.setAttribute("aria-label", `Re-analyze ${entry.shortcode}`);
+            reBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
+            reBtn.addEventListener("click", () => reAnalyzeHistoryUrl(entry.source_url));
+
+            infoRow.appendChild(textCol);
+            infoRow.appendChild(reBtn);
+
+            card.appendChild(thumbWrap);
+            card.appendChild(infoRow);
+            homeGrid.appendChild(card);
+          });
+        }
+      }
+    }
+
+    // 2. Downloads History Page Local Browser History List
+    const histGrid = document.getElementById("localHistoryGrid");
+    const histEmpty = document.getElementById("localHistoryEmpty");
+    const histClearBtn = document.getElementById("clearLocalHistoryBtn");
+    if (histGrid || histEmpty) {
+      if (items.length === 0) {
+        if (histGrid) {
+          histGrid.hidden = true;
+          histGrid.replaceChildren();
+        }
+        if (histEmpty) histEmpty.hidden = false;
+        if (histClearBtn) histClearBtn.hidden = true;
+      } else {
+        if (histEmpty) histEmpty.hidden = true;
+        if (histClearBtn) histClearBtn.hidden = false;
+        if (histGrid) {
+          histGrid.hidden = false;
+          histGrid.replaceChildren();
+          items.forEach((entry) => {
+            const card = document.createElement("div");
+            card.className = "history-card";
+
+            const thumbWrap = document.createElement("div");
+            thumbWrap.className = "history-card-thumb-wrap";
+            if (entry.thumbnail_url) {
+              const img = document.createElement("img");
+              img.src = entry.thumbnail_url;
+              img.alt = entry.media_title;
+              img.loading = "lazy";
+              img.referrerPolicy = "no-referrer";
+              img.style.width = "100%";
+              img.style.height = "100%";
+              img.style.objectFit = "cover";
+              img.onerror = () => {
+                img.remove();
+                thumbWrap.appendChild(buildThumbFallbackIcon(entry.content_type));
+              };
+              thumbWrap.appendChild(img);
+            } else {
+              thumbWrap.appendChild(buildThumbFallbackIcon(entry.content_type));
+            }
+
+            const body = document.createElement("div");
+            body.className = "history-card-body";
+            const titleEl = document.createElement("div");
+            titleEl.className = "history-card-title";
+            titleEl.textContent = entry.media_title || entry.shortcode;
+
+            const metaEl = document.createElement("div");
+            metaEl.className = "history-card-meta";
+            const dateStr = entry.saved_at ? new Date(entry.saved_at).toLocaleDateString() : "";
+            metaEl.textContent = `${entry.content_type_label} \u2022 ${entry.media_format} \u2022 ${entry.resolution}${dateStr ? ` \u2022 ${dateStr}` : ""}`;
+            body.appendChild(titleEl);
+            body.appendChild(metaEl);
+
+            const actions = document.createElement("div");
+            actions.className = "history-card-actions";
+            const loadBtn = document.createElement("button");
+            loadBtn.type = "button";
+            loadBtn.className = "btn-glass btn-primary btn-sm";
+            loadBtn.textContent = "Re-Analyze";
+            loadBtn.addEventListener("click", () => reAnalyzeHistoryUrl(entry.source_url));
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "btn-glass btn-sm";
+            delBtn.textContent = "Remove";
+            delBtn.addEventListener("click", () => removeLocalHistoryEntry(entry.shortcode, entry.content_type));
+
+            actions.appendChild(loadBtn);
+            actions.appendChild(delBtn);
+
+            card.appendChild(thumbWrap);
+            card.appendChild(body);
+            card.appendChild(actions);
+            histGrid.appendChild(card);
+          });
+        }
+      }
+    }
   }
 
   function formatHMS(totalSeconds) {
@@ -156,6 +461,7 @@
     const submitBtn = document.getElementById("analyzeSubmitBtn");
     const pasteBtn = document.getElementById("pasteClipboardBtn");
     const statusBox = document.getElementById("analyzerStatusBox");
+    const skeletonPanel = document.getElementById("analyzerSkeletonPanel");
     const resultPanel = document.getElementById("analyzerResultPanel");
 
     const previewContainer = document.getElementById("resPreviewContainer");
@@ -187,7 +493,10 @@
     const formatCards = document.querySelectorAll(".ios-format-card");
     const activeFormatBadge = document.getElementById("resActiveFormatBadge");
     const formatSelector = document.getElementById("resFormatSelector");
-    let selectedFormat = "1080p";
+    const fmtThumbCard = document.getElementById("resFmtThumbCard");
+    const fmtPrimaryTitle = document.getElementById("resFmtPrimaryTitle");
+    const fmtPrimarySub = document.getElementById("resFmtPrimarySub");
+    let selectedFormat = "original";
     let downloadTimer = null;
 
     const carouselSection = document.getElementById("resCarouselSection");
@@ -217,29 +526,6 @@
         carouselNoticeBox.hidden = true;
         carouselNoticeBox.textContent = "";
       }
-    }
-
-    async function getJSZip() {
-      if (window.JSZip) return window.JSZip;
-      return new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = "/static/js/vendor/jszip.min.js";
-        script.onload = () => {
-          if (window.JSZip) resolve(window.JSZip);
-          else reject(new Error("JSZip unavailable"));
-        };
-        script.onerror = () => {
-          const cdnScript = document.createElement("script");
-          cdnScript.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
-          cdnScript.onload = () => {
-            if (window.JSZip) resolve(window.JSZip);
-            else reject(new Error("JSZip CDN unavailable"));
-          };
-          cdnScript.onerror = () => reject(new Error("Failed to load ZIP library."));
-          document.head.appendChild(cdnScript);
-        };
-        document.head.appendChild(script);
-      });
     }
 
     let activeButtonLabel = submitBtn ? submitBtn.textContent.trim() : "Preview & Download";
@@ -337,35 +623,42 @@
       });
     }
 
-    // 2b. iOS Format Selector & Completed Card Controls
+    // 2b. Truthful Format Selector & Completed Card Controls
+    function applySelectedFormat(nextFormat) {
+      selectedFormat = nextFormat || "original";
+      formatCards.forEach((c) => {
+        const isMatch = c.getAttribute("data-format-val") === selectedFormat;
+        c.classList.toggle("is-active", isMatch);
+        c.setAttribute("aria-checked", isMatch ? "true" : "false");
+      });
+      if (activeFormatBadge) {
+        switch (selectedFormat) {
+          case "thumbnail":
+            activeFormatBadge.textContent = "Cover Image (JPG)";
+            break;
+          case "metadata":
+            activeFormatBadge.textContent = "Structured JSON Info";
+            break;
+          default:
+            activeFormatBadge.textContent = currentPreviewState.isImage
+              ? "Original Resolution (JPG)"
+              : "Original HD Stream";
+            break;
+        }
+      }
+      updateActionButtonsForAccess();
+    }
+
     if (formatCards && formatCards.length) {
       formatCards.forEach((card) => {
         card.addEventListener("click", () => {
-          formatCards.forEach((c) => {
-            c.classList.remove("is-active");
-            c.setAttribute("aria-checked", "false");
-          });
-          card.classList.add("is-active");
-          card.setAttribute("aria-checked", "true");
-
-          selectedFormat = card.getAttribute("data-format-val") || "1080p";
-          if (activeFormatBadge) {
-            switch (selectedFormat) {
-              case "1080p":
-                activeFormatBadge.textContent = "MP4 • 1080p Full HD";
-                break;
-              case "720p":
-                activeFormatBadge.textContent = "MP4 • 720p HD";
-                break;
-              case "360p":
-                activeFormatBadge.textContent = "MP4 • 360p SD";
-                break;
-              case "audio":
-                activeFormatBadge.textContent = "AAC/MP3 • Clean Audio";
-                break;
-            }
+          applySelectedFormat(card.getAttribute("data-format-val") || "original");
+        });
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            applySelectedFormat(card.getAttribute("data-format-val") || "original");
           }
-          updateActionButtonsForAccess();
         });
       });
     }
@@ -540,18 +833,38 @@
       if (progressWrap) progressWrap.hidden = false;
       if (progressLabel) progressLabel.textContent = "CONNECTING TO STREAM...";
 
+      const effectiveFormat =
+        currentDownloadData && currentDownloadData.content_type === "metadata"
+          ? "metadata"
+          : selectedFormat;
+
       let fullFilename;
       if (customFilename) {
         fullFilename = customFilename;
       } else {
-        const cleanFilename = (currentDownloadData && (currentDownloadData.media_title || currentDownloadData.shortcode)) || "instagram_media";
-        const fileExt = selectedFormat === "audio" ? ".mp3" : (currentPreviewState.isImage ? ".jpg" : ".mp4");
+        const cleanFilename =
+          (currentDownloadData && (currentDownloadData.media_title || currentDownloadData.shortcode)) ||
+          "instagram_media";
+        let fileExt = ".mp4";
+        if (effectiveFormat === "metadata") {
+          fileExt = ".json";
+        } else if (effectiveFormat === "thumbnail" || currentPreviewState.isImage) {
+          fileExt = ".jpg";
+        }
         fullFilename = cleanFilename.replace(/[^\w.-]/g, "_") + fileExt;
       }
 
       if (progressFilename) progressFilename.textContent = fullFilename;
       if (progressSubinfo) {
-        const qualityLabel = selectedFormat === "audio" ? "Audio (320kbps)" : (currentDownloadData && currentDownloadData.resolution ? currentDownloadData.resolution : "1080p Full HD");
+        let qualityLabel =
+          currentDownloadData && currentDownloadData.resolution
+            ? currentDownloadData.resolution
+            : "Original HD";
+        if (effectiveFormat === "metadata") {
+          qualityLabel = "Metadata Manifest (JSON)";
+        } else if (effectiveFormat === "thumbnail") {
+          qualityLabel = "Cover Thumbnail (JPG)";
+        }
         progressSubinfo.textContent = `${qualityLabel} • Direct Stream`;
       }
       const thumbSrc = customThumb || currentPreviewState.thumbnailUrl;
@@ -567,12 +880,8 @@
       setCircleProgress(5);
 
       let finalUrl = executeUrl;
-      if (!customFilename) {
-        if (selectedFormat === "audio") {
-          finalUrl += (finalUrl.includes("?") ? "&" : "?") + "format=audio";
-        } else if (selectedFormat !== "1080p") {
-          finalUrl += (finalUrl.includes("?") ? "&" : "?") + "quality=" + selectedFormat;
-        }
+      if (!customFilename && effectiveFormat !== "original") {
+        finalUrl += (finalUrl.includes("?") ? "&" : "?") + "format=" + encodeURIComponent(effectiveFormat);
       }
 
       downloadAbortController = new AbortController();
@@ -1084,6 +1393,7 @@
 
         const mergedAccess = reconcileAccessWithLocalState(data.access);
         populateResultPanel(data.download, mergedAccess);
+        saveLocalHistoryEntry(data.download);
       } catch (_err) {
         renderError("Network communication error while contacting the media extraction engine.");
       } finally {
@@ -1092,9 +1402,16 @@
     });
 
     function setLoading(isLoading) {
-      if (!submitBtn) return;
-      submitBtn.disabled = isLoading;
-      submitBtn.textContent = isLoading ? "Extracting Stream..." : activeButtonLabel;
+      if (submitBtn) {
+        submitBtn.disabled = isLoading;
+        submitBtn.textContent = isLoading ? "Extracting Stream..." : activeButtonLabel;
+      }
+      if (skeletonPanel) {
+        skeletonPanel.hidden = !isLoading;
+      }
+      if (isLoading && resultPanel) {
+        resultPanel.hidden = true;
+      }
     }
 
     function renderError(msg) {
@@ -1132,17 +1449,25 @@
       const isImage = currentPreviewState.isImage;
 
       let baseDownloadLabel = "Download";
-      if (isMetadata) {
-        baseDownloadLabel = "Download JSON";
-      } else if (selectedFormat === "audio") {
-        baseDownloadLabel = "Download Audio (MP3)";
+      if (isMetadata || selectedFormat === "metadata") {
+        baseDownloadLabel = "Download Metadata (JSON)";
+      } else if (selectedFormat === "thumbnail") {
+        baseDownloadLabel = "Download Cover (JPG)";
       } else if (isVideo) {
-        baseDownloadLabel = `Download Video (${selectedFormat.toUpperCase()} MP4)`;
+        baseDownloadLabel = "Download Video (Original MP4)";
       } else if (isImage) {
         baseDownloadLabel = "Download Photo (JPG)";
       }
 
-      actionBtn.href = dl.execute_url;
+      let hrefUrl = dl.execute_url || "#";
+      if (hrefUrl !== "#") {
+        const eff = isMetadata ? "metadata" : selectedFormat;
+        if (eff !== "original") {
+          hrefUrl += (hrefUrl.includes("?") ? "&" : "?") + "format=" + encodeURIComponent(eff);
+        }
+      }
+
+      actionBtn.href = hrefUrl;
       actionBtn.textContent = baseDownloadLabel;
       if (adNotice) adNotice.hidden = true;
     }
@@ -1156,21 +1481,10 @@
         sessionStorage.setItem(STORAGE_KEY_LAST_DL, JSON.stringify(dl));
       } catch (_e) {}
 
+      if (skeletonPanel) skeletonPanel.hidden = true;
       resultPanel.hidden = false;
       if (progressWrap) progressWrap.hidden = true;
       if (completedCard) completedCard.hidden = true;
-
-      // Reset format selector cards to 1080p active default
-      selectedFormat = "1080p";
-      if (activeFormatBadge) activeFormatBadge.textContent = "MP4 • 1080p Full HD";
-      if (formatCards && formatCards.length) {
-        formatCards.forEach((c) => {
-          const val = c.getAttribute("data-format-val");
-          const is1080 = val === "1080p";
-          c.classList.toggle("is-active", is1080);
-          c.setAttribute("aria-checked", is1080 ? "true" : "false");
-        });
-      }
 
       const setText = (id, val) => {
         const el = document.getElementById(id);
@@ -1199,6 +1513,33 @@
       );
       const isMetadata = dl.content_type === "metadata";
       const isImage = !isVideo && !isMetadata;
+
+      // Reset format selector cards to truthful active default
+      selectedFormat = isMetadata ? "metadata" : "original";
+      if (fmtThumbCard) {
+        fmtThumbCard.hidden = !isVideo || !meta.thumbnail_url;
+      }
+      if (fmtPrimaryTitle) {
+        fmtPrimaryTitle.textContent = isImage ? "Original Photo" : "Original HD";
+      }
+      if (fmtPrimarySub) {
+        fmtPrimarySub.textContent = isImage ? "High-Res JPG" : "MP4 Source Stream";
+      }
+      if (activeFormatBadge) {
+        activeFormatBadge.textContent = isMetadata
+          ? "Structured JSON Info"
+          : isImage
+          ? "Original Resolution (JPG)"
+          : "Original HD Stream";
+      }
+      if (formatCards && formatCards.length) {
+        formatCards.forEach((c) => {
+          const val = c.getAttribute("data-format-val");
+          const isMatch = val === selectedFormat;
+          c.classList.toggle("is-active", isMatch);
+          c.setAttribute("aria-checked", isMatch ? "true" : "false");
+        });
+      }
 
       const previewStreamUrl =
         dl.preview_url ||
@@ -1265,7 +1606,7 @@
           previewToggleBtn.textContent = "Preview Photo";
         }
         if (fullscreenBtn) fullscreenBtn.hidden = false;
-        if (formatSelector) formatSelector.hidden = true;
+        if (formatSelector) formatSelector.hidden = false;
         setText("resPreviewStatusBadge", "HD PHOTO");
       } else {
         if (videoPlayer) {
@@ -1292,6 +1633,16 @@
       resultPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
+    // Expose load helper for Bulk Queue "Open in Player" action
+    window.InstaSaveOpenInPlayer = function (dl, access) {
+      if (!dl) return;
+      if (urlInput && dl.source_url) {
+        urlInput.value = dl.source_url;
+        updateClearButtonVisibility();
+      }
+      populateResultPanel(dl, access || currentAccessData || reconcileAccessWithLocalState(null));
+    };
+
     // 6. Auto-hydrate Result Panel & Trigger Auto-Download when returning from 30s Ad Gate
     const bootstrapEl = document.getElementById("activeDownloadBootstrap");
     if (bootstrapEl && bootstrapEl.textContent) {
@@ -1302,10 +1653,7 @@
           populateResultPanel(payload.download, mergedAccess);
           if (payload.auto_download && payload.download.execute_url) {
             setTimeout(() => {
-              startDirectDownloadWithProgress(
-                payload.download.execute_url,
-                !mergedAccess.has_free_24h
-              );
+              startDirectDownloadWithProgress(payload.download.execute_url, null, null);
             }, 350);
           }
           return;
@@ -1315,9 +1663,19 @@
       }
     }
 
-    // Also support Cloudflare static edge return (?unlocked_24h=1 or ?auto_download=1)
+    // Also support Cloudflare static edge return (?unlocked_24h=1, ?auto_download=1, or ?url=...)
     try {
       const params = new URLSearchParams(window.location.search);
+      const queryUrl = params.get("url");
+      if (queryUrl && urlInput && !urlInput.value) {
+        urlInput.value = queryUrl;
+        updateClearButtonVisibility();
+        setTimeout(() => {
+          if (typeof form.requestSubmit === "function") form.requestSubmit();
+          else form.dispatchEvent(new Event("submit", { cancelable: true }));
+        }, 250);
+      }
+
       if (params.get("unlocked_24h") === "1" || params.get("auto_download") === "1") {
         const localAccess = reconcileAccessWithLocalState(null);
         syncGlobalFreeAccessBanner(localAccess);
@@ -1332,7 +1690,7 @@
             populateResultPanel(savedDl, localAccess);
             if (params.get("auto_download") === "1") {
               setTimeout(() => {
-                startDirectDownloadWithProgress(savedDl.execute_url, false);
+                startDirectDownloadWithProgress(savedDl.execute_url, null, null);
               }, 350);
             }
           }
@@ -1341,5 +1699,337 @@
     } catch (_e) {}
   }
 
-  document.addEventListener("DOMContentLoaded", initUrlAnalyzer);
+  function initBulkQueue() {
+    const singleBtn = document.getElementById("modeSingleBtn");
+    const bulkBtn = document.getElementById("modeBulkBtn");
+    const singleWrap = document.getElementById("singleAnalyzerWrap");
+    const bulkWrap = document.getElementById("bulkAnalyzerWrap");
+    const textarea = document.getElementById("bulkUrlsTextarea");
+    const countBadge = document.getElementById("bulkCountBadge");
+    const clearBtn = document.getElementById("bulkClearBtn");
+    const analyzeBtn = document.getElementById("bulkAnalyzeBtn");
+    const zipBtn = document.getElementById("bulkDownloadZipBtn");
+    const statusBox = document.getElementById("bulkStatusBox");
+    const queueList = document.getElementById("bulkQueueList");
+
+    if (!textarea || !analyzeBtn || !queueList) return;
+
+    const MAX_BULK_URLS = 5;
+    let bulkResults = [];
+    let isBulkRunning = false;
+
+    function switchMode(mode) {
+      const isBulk = mode === "bulk";
+      if (singleBtn) {
+        singleBtn.classList.toggle("is-active", !isBulk);
+        singleBtn.setAttribute("aria-selected", !isBulk ? "true" : "false");
+      }
+      if (bulkBtn) {
+        bulkBtn.classList.toggle("is-active", isBulk);
+        bulkBtn.setAttribute("aria-selected", isBulk ? "true" : "false");
+      }
+      if (singleWrap) singleWrap.hidden = isBulk;
+      if (bulkWrap) bulkWrap.hidden = !isBulk;
+    }
+
+    if (singleBtn) singleBtn.addEventListener("click", () => switchMode("single"));
+    if (bulkBtn) bulkBtn.addEventListener("click", () => switchMode("bulk"));
+
+    function parseUrls() {
+      const raw = textarea.value || "";
+      const seen = new Set();
+      const lines = [];
+      raw.split(/\r?\n/).forEach((line) => {
+        const trimmed = line.trim();
+        if (trimmed && !seen.has(trimmed)) {
+          seen.add(trimmed);
+          lines.push(trimmed);
+        }
+      });
+      return lines;
+    }
+
+    function updateCounter() {
+      const urls = parseUrls();
+      if (countBadge) {
+        countBadge.textContent = `${urls.length} / ${MAX_BULK_URLS} URLs`;
+        countBadge.style.color = urls.length > MAX_BULK_URLS ? "var(--alert-danger-text)" : "";
+      }
+    }
+
+    function showBulkStatus(type, msg) {
+      if (!statusBox) return;
+      statusBox.hidden = false;
+      statusBox.className =
+        type === "error"
+          ? "glass-alert glass-alert-error"
+          : type === "warning"
+          ? "glass-alert glass-alert-warning"
+          : "glass-alert glass-alert-info";
+      statusBox.textContent = msg;
+    }
+
+    function hideBulkStatus() {
+      if (!statusBox) return;
+      statusBox.hidden = true;
+      statusBox.textContent = "";
+    }
+
+    textarea.addEventListener("input", updateCounter);
+    updateCounter();
+
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        if (isBulkRunning) return;
+        textarea.value = "";
+        bulkResults = [];
+        queueList.replaceChildren();
+        if (zipBtn) zipBtn.hidden = true;
+        hideBulkStatus();
+        updateCounter();
+      });
+    }
+
+    function renderRow(rowState) {
+      const card = document.createElement("div");
+      card.className = "bulk-row-card";
+
+      const info = document.createElement("div");
+      info.style.minWidth = "0";
+
+      const title = document.createElement("div");
+      title.style.fontWeight = "600";
+      title.style.fontSize = "0.9rem";
+      title.style.color = "var(--text-primary)";
+      title.style.overflow = "hidden";
+      title.style.textOverflow = "ellipsis";
+      title.style.whiteSpace = "nowrap";
+      title.textContent = rowState.download
+        ? rowState.download.media_title || rowState.download.shortcode
+        : rowState.url;
+
+      const sub = document.createElement("div");
+      sub.style.fontSize = "0.78rem";
+      sub.style.color = rowState.status === "error" ? "var(--alert-danger-text)" : "var(--text-muted)";
+      sub.style.marginTop = "2px";
+      sub.textContent = rowState.detail || rowState.url;
+
+      info.appendChild(title);
+      info.appendChild(sub);
+
+      const rightWrap = document.createElement("div");
+      rightWrap.style.display = "flex";
+      rightWrap.style.alignItems = "center";
+      rightWrap.style.gap = "8px";
+      rightWrap.style.flexWrap = "wrap";
+
+      const pill = document.createElement("span");
+      pill.className = "bulk-status-pill";
+      if (rowState.status === "ready") pill.classList.add("is-ready");
+      else if (rowState.status === "error") pill.classList.add("is-error");
+      else if (rowState.status === "loading") pill.classList.add("is-loading");
+      pill.textContent =
+        rowState.status === "ready"
+          ? "Ready"
+          : rowState.status === "error"
+          ? "Blocked / Error"
+          : rowState.status === "loading"
+          ? "Analyzing..."
+          : "Queued";
+      rightWrap.appendChild(pill);
+
+      if (rowState.status === "ready" && rowState.download && rowState.download.execute_url) {
+        const dlLink = document.createElement("a");
+        dlLink.href = rowState.download.execute_url;
+        dlLink.className = "btn-glass btn-primary btn-sm";
+        dlLink.textContent = rowState.download.is_carousel ? "Download Slide 1" : "Download";
+        dlLink.setAttribute("download", "");
+        rightWrap.appendChild(dlLink);
+
+        if (typeof window.InstaSaveOpenInPlayer === "function") {
+          const previewBtn = document.createElement("button");
+          previewBtn.type = "button";
+          previewBtn.className = "btn-glass btn-sm";
+          previewBtn.textContent = "Preview";
+          previewBtn.addEventListener("click", () => {
+            switchMode("single");
+            window.InstaSaveOpenInPlayer(rowState.download, rowState.access);
+          });
+          rightWrap.appendChild(previewBtn);
+        }
+      }
+
+      card.appendChild(info);
+      card.appendChild(rightWrap);
+      return card;
+    }
+
+    function rerenderQueue(rows) {
+      queueList.replaceChildren();
+      rows.forEach((row) => queueList.appendChild(renderRow(row)));
+    }
+
+    analyzeBtn.addEventListener("click", async () => {
+      if (isBulkRunning) return;
+      const urls = parseUrls();
+      if (!urls.length) {
+        showBulkStatus("error", "Paste 1 to 5 public Instagram URLs (one per line) to analyze.");
+        return;
+      }
+      if (urls.length > MAX_BULK_URLS) {
+        showBulkStatus(
+          "error",
+          `Rate-limit safeguard: maximum ${MAX_BULK_URLS} URLs per batch. You entered ${urls.length}.`
+        );
+        return;
+      }
+
+      hideBulkStatus();
+      isBulkRunning = true;
+      analyzeBtn.disabled = true;
+      analyzeBtn.textContent = "Analyzing Batch...";
+      if (clearBtn) clearBtn.disabled = true;
+      if (zipBtn) zipBtn.hidden = true;
+
+      const rows = urls.map((u) => ({
+        url: u,
+        status: "queued",
+        detail: "Waiting in rate-limit-safe queue...",
+        download: null,
+        access: null,
+      }));
+      rerenderQueue(rows);
+      bulkResults = [];
+
+      for (let i = 0; i < rows.length; i++) {
+        rows[i].status = "loading";
+        rows[i].detail = "Extracting public media stream...";
+        rerenderQueue(rows);
+
+        try {
+          const res = await fetch("/api/downloads/analyze/", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              "X-CSRFToken": getCsrfToken(),
+              "X-Requested-With": "XMLHttpRequest",
+            },
+            body: JSON.stringify({ url: rows[i].url, tool_slug: "" }),
+          });
+          const data = await res.json();
+          if (!res.ok || data.status !== "ok" || !data.download) {
+            rows[i].status = "error";
+            rows[i].detail = data.message || `HTTP ${res.status}: Unable to resolve public media.`;
+          } else {
+            rows[i].status = "ready";
+            rows[i].download = data.download;
+            rows[i].access = data.access;
+            rows[i].detail = `${data.download.content_type_label} \u2022 ${data.download.resolution} \u2022 ${data.download.file_size_label}`;
+            bulkResults.push(data.download);
+            saveLocalHistoryEntry(data.download);
+          }
+        } catch (_err) {
+          rows[i].status = "error";
+          rows[i].detail = "Network timeout or upstream connection error.";
+        }
+        rerenderQueue(rows);
+      }
+
+      isBulkRunning = false;
+      analyzeBtn.disabled = false;
+      analyzeBtn.textContent = "Analyze Batch";
+      if (clearBtn) clearBtn.disabled = false;
+
+      if (bulkResults.length > 0) {
+        if (zipBtn) {
+          zipBtn.hidden = false;
+          zipBtn.textContent = `Download Ready ZIP (${bulkResults.length})`;
+        }
+        showBulkStatus(
+          bulkResults.length === rows.length ? "info" : "warning",
+          `Batch finished: ${bulkResults.length} of ${rows.length} URLs ready for download.`
+        );
+      } else {
+        showBulkStatus("error", "No items in this batch could be resolved. Ensure links are public.");
+      }
+    });
+
+    if (zipBtn) {
+      zipBtn.addEventListener("click", async () => {
+        if (!bulkResults.length || isBulkRunning) return;
+        zipBtn.disabled = true;
+        zipBtn.textContent = "Preparing ZIP...";
+
+        try {
+          const JSZipLib = await getJSZip();
+          const zip = new JSZipLib();
+          let okCount = 0;
+          const failed = [];
+
+          for (let i = 0; i < bulkResults.length; i++) {
+            const dl = bulkResults[i];
+            zipBtn.textContent = `Fetching ${i + 1} of ${bulkResults.length}...`;
+            const targetUrl =
+              dl.is_carousel && dl.media_items && dl.media_items.length
+                ? dl.media_items[0].download_url
+                : dl.execute_url;
+            const ext =
+              dl.content_type === "metadata"
+                ? ".json"
+                : dl.content_type === "photo" || dl.content_type === "image" || dl.content_type === "profile"
+                ? ".jpg"
+                : ".mp4";
+            const safeCode = (dl.shortcode || `item_${i + 1}`).replace(/[^\w-]/g, "_");
+            const filename = `${String(i + 1).padStart(2, "0")}_${safeCode}${ext}`;
+
+            try {
+              const resp = await fetch(targetUrl, {
+                headers: { "X-Requested-With": "XMLHttpRequest" },
+              });
+              if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+              const blob = await resp.blob();
+              zip.file(filename, blob);
+              okCount++;
+            } catch (_e) {
+              failed.push(safeCode);
+            }
+          }
+
+          if (okCount === 0) {
+            showBulkStatus("error", "Failed to fetch batch media streams for ZIP packaging.");
+          } else {
+            zipBtn.textContent = "Packaging ZIP...";
+            const zipBlob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+            triggerBlobDownload(zipBlob, "instasave_bulk_batch.zip");
+            showBulkStatus(
+              failed.length ? "warning" : "info",
+              failed.length
+                ? `Packaged ${okCount} items into instasave_bulk_batch.zip (${failed.length} failed).`
+                : `Downloaded ${okCount} items in instasave_bulk_batch.zip.`
+            );
+          }
+        } catch (_err) {
+          showBulkStatus("error", "Unable to build batch ZIP archive. Try individual item links.");
+        } finally {
+          zipBtn.disabled = false;
+          zipBtn.textContent = `Download Ready ZIP (${bulkResults.length})`;
+        }
+      });
+    }
+  }
+
+  function initLocalHistoryControls() {
+    renderLocalHistoryViews();
+    const clearHome = document.getElementById("clearLocalHistoryHomeBtn");
+    const clearPage = document.getElementById("clearLocalHistoryBtn");
+    if (clearHome) clearHome.addEventListener("click", clearAllLocalHistory);
+    if (clearPage) clearPage.addEventListener("click", clearAllLocalHistory);
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    initLocalHistoryControls();
+    initUrlAnalyzer();
+    initBulkQueue();
+  });
 })();

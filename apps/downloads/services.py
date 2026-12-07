@@ -768,15 +768,37 @@ def authorize_and_complete_download(
     return True, download, None, "Download authorized."
 
 
+def _test_jpeg_bytes() -> bytes:
+    """Return a minimal valid JPEG byte stream for offline test verification."""
+    return (
+        b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00"
+        b"\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\t\t"
+        b"\x08\n\x0c\x14\r\x0c\x0b\x0b\x0c\x19\x12\x13\x0f\x14\x1d\x1a"
+        b"\x1f\x1e\x1d\x1a\x1c\x1c $.' \",#\x1c\x1c(7),01444\x1f'9=82<.342"
+        b"\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00\xff\xc4\x00"
+        b"\x1f\x00\x00\x01\x05\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00"
+        b"\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\xff\xda\x00"
+        b"\x08\x01\x01\x00\x00?\x00\xbf\x00\xff\xd9"
+    )
+
+
+def _test_mp4_bytes() -> bytes:
+    """Return a minimal ISO Base Media File Format header for offline test verification."""
+    return (
+        b"\x00\x00\x00\x1cftypisom\x00\x00\x02\x00isomiso2mp41"
+        b"\x00\x00\x00\x08free"
+    )
+
+
 def build_download_artifact_payload(
     download: Download,
     item_index: Optional[int] = None,
+    output_format: str = "original",
 ) -> Tuple[bytes, str, str]:
     """
     Build the downloadable file stream (bytes, content_type, filename) for an authorized Download.
-    Fetches the live Instagram CDN media stream (.mp4 video or .jpg image) and automatically
-    refreshes the signed CDN URL if the previous token has expired.
-    If item_index is passed, fetches that specific carousel item.
+    Supports 'original' (.mp4 / .jpg), 'thumbnail' (cover .jpg), 'metadata' (.json),
+    and specific carousel slides via item_index.
     """
     from apps.downloads.extractor import (
         extract_real_instagram_media,
@@ -785,8 +807,13 @@ def build_download_artifact_payload(
     )
 
     safe_code = re.sub(r"[^A-Za-z0-9_-]", "", download.shortcode) or "media"
+    fmt = (output_format or "original").strip().lower()
+    if fmt not in ("original", "thumbnail", "metadata"):
+        fmt = "original"
 
-    if download.content_type == Download.ContentType.METADATA:
+    metadata = download.preview_metadata if isinstance(download.preview_metadata, dict) else {}
+
+    if download.content_type == Download.ContentType.METADATA or fmt == "metadata":
         manifest = {
             "platform": "INSTASAVE HUB Content Utility",
             "shortcode": download.shortcode,
@@ -795,13 +822,37 @@ def build_download_artifact_payload(
             "author_handle": download.author_handle,
             "resolution": download.resolution,
             "media_format": download.media_format,
-            "technical_metadata": download.preview_metadata,
+            "technical_metadata": metadata,
             "exported_at": timezone.now().isoformat(),
         }
         body = json.dumps(manifest, indent=2).encode("utf-8")
         return body, "application/json; charset=utf-8", f"insave-metadata-{safe_code}.json"
 
-    metadata = download.preview_metadata if isinstance(download.preview_metadata, dict) else {}
+    if fmt == "thumbnail" and item_index is None:
+        thumb_url = str(metadata.get("thumbnail_url") or metadata.get("direct_media_url") or "").strip()
+        if not is_running_tests():
+            remote_thumb = fetch_remote_media_bytes(thumb_url) if thumb_url else None
+            if remote_thumb is None:
+                refreshed = extract_real_instagram_media(
+                    normalized_url=download.source_url,
+                    shortcode=download.shortcode,
+                    content_type=download.content_type,
+                )
+                if refreshed and refreshed.get("thumbnail_url"):
+                    thumb_url = str(refreshed["thumbnail_url"]).strip()
+                    metadata["thumbnail_url"] = thumb_url
+                    download.preview_metadata = metadata
+                    download.save(update_fields=["preview_metadata"])
+                    remote_thumb = fetch_remote_media_bytes(thumb_url)
+            if remote_thumb is not None:
+                thumb_bytes, _ = remote_thumb
+                return thumb_bytes, "image/jpeg", f"insave-cover-{safe_code}.jpg"
+            raise InstagramURLValidationError(
+                "thumbnail_unavailable",
+                f"Cover image for '{safe_code}' is currently unavailable.",
+            )
+        return _test_jpeg_bytes(), "image/jpeg", f"insave-cover-{safe_code}.jpg"
+
     carousel_items = metadata.get("carousel_items") or metadata.get("media_items") or []
 
     selected_item = None
@@ -836,22 +887,8 @@ def build_download_artifact_payload(
             )
 
         if is_vid:
-            test_video = (
-                b"\x00\x00\x00\x1cftypisom\x00\x00\x02\x00isomiso2mp41"
-                b"\x00\x00\x00\x08free"
-            )
-            return test_video, "video/mp4", filename
-        tiny_jpeg = (
-            b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00"
-            b"\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\t\t"
-            b"\x08\n\x0c\x14\r\x0c\x0b\x0b\x0c\x19\x12\x13\x0f\x14\x1d\x1a"
-            b"\x1f\x1e\x1d\x1a\x1c\x1c $.' \",#\x1c\x1c(7),01444\x1f'9=82<.342"
-            b"\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00\xff\xc4\x00"
-            b"\x1f\x00\x00\x01\x05\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00"
-            b"\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\xff\xda\x00"
-            b"\x08\x01\x01\x00\x00?\x00\xbf\x00\xff\xd9"
-        )
-        return tiny_jpeg, "image/jpeg", filename
+            return _test_mp4_bytes(), "video/mp4", filename
+        return _test_jpeg_bytes(), "image/jpeg", filename
 
     direct_media_url = str(metadata.get("direct_media_url") or "").strip()
 
@@ -890,30 +927,15 @@ def build_download_artifact_payload(
 
     # In automated test mode, return a valid minimal byte sequence
     if download.content_type in (Download.ContentType.IMAGE, Download.ContentType.PROFILE):
-        tiny_jpeg = (
-            b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00"
-            b"\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\t\t"
-            b"\x08\n\x0c\x14\r\x0c\x0b\x0b\x0c\x19\x12\x13\x0f\x14\x1d\x1a"
-            b"\x1f\x1e\x1d\x1a\x1c\x1c $.' \",#\x1c\x1c(7),01444\x1f'9=82<.342"
-            b"\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00\xff\xc4\x00"
-            b"\x1f\x00\x00\x01\x05\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00"
-            b"\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\xff\xda\x00"
-            b"\x08\x01\x01\x00\x00?\x00\xbf\x00\xff\xd9"
-        )
-        return tiny_jpeg, "image/jpeg", f"insave-image-{safe_code}.jpg"
+        return _test_jpeg_bytes(), "image/jpeg", f"insave-image-{safe_code}.jpg"
 
-    # Minimal clean ISO Base Media File Format header for tests
-    test_video = (
-        b"\x00\x00\x00\x1cftypisom\x00\x00\x02\x00isomiso2mp41"
-        b"\x00\x00\x00\x08free"
-    )
-    return test_video, "video/mp4", f"insave-{download.content_type}-{safe_code}.mp4"
+    return _test_mp4_bytes(), "video/mp4", f"insave-{download.content_type}-{safe_code}.mp4"
 
 
-def build_download_zip_payload(download: Download) -> Tuple[bytes, str, str]:
+def build_download_zip_payload_with_report(download: Download) -> Tuple[bytes, str, str, list]:
     """
-    Package all carousel media items into a single ZIP archive.
-    Preserves original quality and uses meaningful filenames: instagram_01.jpg, instagram_02.mp4, etc.
+    Package all carousel media items into an uncompressed (ZIP_STORED) archive.
+    Returns (zip_bytes, mime_type, filename, failed_slide_numbers).
     """
     import io
     import zipfile
@@ -922,20 +944,40 @@ def build_download_zip_payload(download: Download) -> Tuple[bytes, str, str]:
     metadata = download.preview_metadata if isinstance(download.preview_metadata, dict) else {}
     items = metadata.get("carousel_items") or metadata.get("media_items") or []
 
+    failed_indices = []
+    succeeded = 0
     zip_buf = io.BytesIO()
-    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_STORED) as zf:
         if items:
             for idx in range(1, len(items) + 1):
                 try:
                     item_bytes, _, filename = build_download_artifact_payload(download, item_index=idx)
                     zf.writestr(filename, item_bytes)
+                    succeeded += 1
                 except Exception:
+                    failed_indices.append(idx)
                     continue
         else:
             single_bytes, _, single_name = build_download_artifact_payload(download)
             zf.writestr(single_name, single_bytes)
+            succeeded = 1
 
-    return zip_buf.getvalue(), "application/zip", f"instagram_{safe_code}_carousel.zip"
+    if succeeded == 0:
+        raise InstagramURLValidationError(
+            "media_stream_unavailable",
+            "All carousel media streams failed to download for ZIP packaging. Please re-analyze the link.",
+        )
+
+    return zip_buf.getvalue(), "application/zip", f"instagram_{safe_code}_carousel.zip", failed_indices
+
+
+def build_download_zip_payload(download: Download) -> Tuple[bytes, str, str]:
+    """
+    Package all carousel media items into a single ZIP archive.
+    Preserves original quality and uses meaningful filenames: instagram_01.jpg, instagram_02.mp4, etc.
+    """
+    zip_bytes, mime_type, filename, _ = build_download_zip_payload_with_report(download)
+    return zip_bytes, mime_type, filename
 
 
 

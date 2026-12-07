@@ -22,9 +22,9 @@ def home(request: HttpRequest) -> HttpResponse:
         {
             "question": "Is InstaSave Pro free to use?",
             "answer": (
-                "Yes, InstaSave Pro is 100% free to use. There are no subscriptions, "
-                "hidden fees, or daily download limits. You can save as many videos, "
-                "reels, photos, and stories as you like."
+                "Yes, InstaSave Pro is free to use. There are no subscriptions "
+                "or login walls for analyzing and saving supported public Instagram "
+                "videos, reels, photos, carousels, and profile avatars."
             ),
         },
         {
@@ -43,10 +43,10 @@ def home(request: HttpRequest) -> HttpResponse:
             ),
         },
         {
-            "question": "Can I download private Instagram posts?",
+            "question": "Can I download private Instagram posts or Stories?",
             "answer": (
-                "No. To protect creator privacy and honor platform terms, InstaSave Pro "
-                "only processes content from public Instagram accounts."
+                "No. To protect creator privacy and respect platform access controls, InstaSave Pro "
+                "only processes publicly accessible Instagram Reels, Videos, Photos, Carousels, and public profiles."
             ),
         },
         {

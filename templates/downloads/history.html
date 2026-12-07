@@ -10,13 +10,35 @@
     </p>
   </div>
 
-  <div class="glass-panel reveal-item" style="padding: var(--space-6);">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-5);">
-      <span class="mono-label">SHOWING {{ downloads|length }} RECORDS</span>
-      <a href="{% url 'downloads:interface' %}" class="btn-glass btn-primary btn-sm">Analyze New URL</a>
+  <!-- Local Device History (Hydrated cleanly on browser storage / Cloudflare edge) -->
+  <div id="localHistorySection" class="glass-panel reveal-item" style="padding: var(--space-6); margin-bottom: var(--space-6);">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-5);">
+      <div>
+        <span class="mono-label">LOCAL BROWSER STORAGE</span>
+        <h2 style="font-size: 1.2rem; margin-top: 2px;">Device Download History</h2>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button type="button" id="clearLocalHistoryBtn" class="btn-glass btn-sm" hidden>Clear Local History</button>
+        <a href="{% url 'downloads:interface' %}" class="btn-glass btn-primary btn-sm">Analyze New URL</a>
+      </div>
     </div>
 
-    {% if downloads %}
+    <div id="localHistoryEmpty" class="local-history-empty" {% if downloads %}hidden{% endif %}>
+      <p style="font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">No local download history recorded on this device</p>
+      <p style="font-size: 0.86rem; color: var(--text-muted); margin-bottom: 14px;">
+        Items you analyze and download are stored locally in your browser for quick re-access and can be cleared anytime.
+      </p>
+      <a href="{% url 'downloads:interface' %}" class="btn-glass btn-sm btn-primary">Start Analyzing</a>
+    </div>
+
+    <div id="localHistoryGrid" class="history-card-grid" hidden></div>
+  </div>
+
+  {% if downloads %}
+  <div class="glass-panel reveal-item" style="padding: var(--space-6);">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-5);">
+      <span class="mono-label">SERVER SESSION ARCHIVE ({{ downloads|length }} RECORDS)</span>
+    </div>
       <div class="history-card-grid">
         {% for dl in downloads %}
           <div class="history-card">
@@ -74,11 +96,7 @@
           </div>
         {% endfor %}
       </div>
-    {% else %}
-      <p style="color: var(--text-muted); font-size: 0.9rem;">
-        No download history records found for your account or session.
-      </p>
-    {% endif %}
   </div>
+  {% endif %}
 </div>
 {% endblock %}
