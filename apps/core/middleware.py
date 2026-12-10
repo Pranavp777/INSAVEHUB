@@ -6,6 +6,17 @@ from django.shortcuts import render
 
 from apps.core.models import SiteConfiguration
 
+AUTH_CACHE_CONTROL = "no-store, no-cache, max-age=0"
+AUTH_SEGMENT_PREFIXES = ("/login", "/signup", "/forgot-password", "/reset-password")
+
+
+def is_auth_route(path: str) -> bool:
+    """Return True if path targets any authentication or password-recovery endpoint."""
+    normalized = (path or "").lower()
+    if normalized == "/auth" or normalized.startswith("/auth/"):
+        return True
+    return any(normalized == prefix or normalized.startswith(f"{prefix}/") for prefix in AUTH_SEGMENT_PREFIXES)
+
 
 class SecurityHeadersMiddleware:
     """
@@ -40,8 +51,15 @@ class SecurityHeadersMiddleware:
         response.setdefault("X-Content-Type-Options", "nosniff")
         response.setdefault("X-Frame-Options", "DENY")
         response.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains; preload",
+        )
 
-        if request.path.startswith(("/api/", "/ads/", "/downloads/", "/dashboard/", "/auth/")):
+        if is_auth_route(request.path):
+            response["Cache-Control"] = AUTH_CACHE_CONTROL
+            response["Pragma"] = "no-cache"
+        elif request.path.startswith(("/api/", "/ads/", "/downloads/", "/dashboard/")):
             response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             response["Pragma"] = "no-cache"
 

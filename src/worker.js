@@ -55,16 +55,50 @@ function checkEdgeRateLimit(clientIp, scope = "analyze") {
   return { allowed: true, remaining: maxLimit - record.count, retryAfter: 0 };
 }
 
+const HSTS_HEADER_VALUE = "max-age=31536000; includeSubDomains; preload";
+
 function applySecurityHeaders(response) {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Strict-Transport-Security", HSTS_HEADER_VALUE);
   headers.set(
     "Permissions-Policy",
     "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), usb=()"
   );
   return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+const AUTH_CACHE_CONTROL = "no-store, no-cache, max-age=0";
+const AUTH_SEGMENT_PREFIXES = ["/login", "/signup", "/forgot-password", "/reset-password"];
+
+export function isAuthRoute(pathname) {
+  const normalized = String(pathname || "").toLowerCase();
+  if (normalized === "/auth" || normalized.startsWith("/auth/")) {
+    return true;
+  }
+  return AUTH_SEGMENT_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`)
+  );
+}
+
+function finalizeWorkerResponse(response, pathname) {
+  const headers = new Headers(response.headers);
+  if (!headers.has("Strict-Transport-Security")) {
+    headers.set("Strict-Transport-Security", HSTS_HEADER_VALUE);
+  }
+  if (isAuthRoute(pathname)) {
+    headers.set("Cache-Control", AUTH_CACHE_CONTROL);
+    headers.set("Pragma", "no-cache");
+  }
+  const isBodylessStatus =
+    response.status === 204 || response.status === 205 || response.status === 304;
+  return new Response(isBodylessStatus ? null : response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,
@@ -1018,8 +1052,7 @@ function sanitizeHtmlResponse(response, origin) {
   return rewriter.transform(response);
 }
 
-export default {
-  async fetch(request, env) {
+async function handleWorkerRequest(request, env) {
     const url = new URL(request.url);
 
     // Enforce HTTPS in production (redirect HTTP -> HTTPS)
@@ -1343,5 +1376,12 @@ export default {
     }
 
     return new Response("Not Found", { status: 404 });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const response = await handleWorkerRequest(request, env);
+    return finalizeWorkerResponse(response, url.pathname);
   },
 };

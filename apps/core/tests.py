@@ -21,6 +21,10 @@ class CoreRateLimitAndSEOTests(TestCase):
         self.assertContains(home_resp, "FAQPage")
         self.assertContains(home_resp, "HowTo")
         self.assertIn("Content-Security-Policy", home_resp)
+        self.assertEqual(
+            home_resp.get("Strict-Transport-Security"),
+            "max-age=31536000; includeSubDomains; preload",
+        )
 
         robots_resp = self.client.get(reverse("core:robots_txt"))
         self.assertEqual(robots_resp.status_code, 200)

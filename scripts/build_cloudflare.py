@@ -656,6 +656,7 @@ def main() -> None:
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: interest-cohort=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
 
 /static/*
   Cache-Control: public, max-age=31536000, immutable
@@ -689,6 +690,42 @@ def main() -> None:
 /manifest.webmanifest
   Content-Type: application/manifest+json; charset=utf-8
   Cache-Control: public, max-age=86400
+
+/auth/*
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
+
+/login
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
+
+/login/*
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
+
+/signup
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
+
+/signup/*
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
+
+/forgot-password
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
+
+/forgot-password/*
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
+
+/reset-password
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
+
+/reset-password/*
+  Cache-Control: no-store, no-cache, max-age=0
+  Pragma: no-cache
 """
     (dist_dir / "_headers").write_text(headers_content, encoding="utf-8")
 

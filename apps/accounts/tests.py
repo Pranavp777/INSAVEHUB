@@ -170,3 +170,39 @@ class AuthenticationAndOAuthTests(TestCase):
             {"code": "code-3", "state": "expired-state"},
         )
         self.assertRedirects(exp_resp, reverse("accounts:login"))
+
+    def test_auth_routes_set_no_store_cache_control(self) -> None:
+        expected_cache_control = "no-store, no-cache, max-age=0"
+        auth_paths = (
+            "/login",
+            "/login/",
+            "/signup",
+            "/signup/",
+            "/forgot-password",
+            "/forgot-password/",
+            "/reset-password",
+            "/reset-password/testuid/testtoken/",
+            "/auth/login/",
+            "/auth/register/",
+            "/auth/logout/",
+            "/auth/google/login/",
+            "/auth/google/callback/",
+            "/auth/forgot-password/",
+            "/auth/reset-password/testuid/testtoken/",
+            "/auth/verify-email/sample-token/",
+            "/auth/account-confirmation/",
+            "/auth/resend-verification/",
+            "/auth/profile/",
+        )
+        for path in auth_paths:
+            resp = self.client.get(path)
+            self.assertEqual(
+                resp.get("Cache-Control"),
+                expected_cache_control,
+                f"Expected strict auth Cache-Control on {path}, got {resp.get('Cache-Control')}",
+            )
+            self.assertEqual(resp.get("Pragma"), "no-cache")
+
+        # Verify non-auth public route is unaffected
+        home_resp = self.client.get(reverse("core:home"))
+        self.assertNotEqual(home_resp.get("Cache-Control"), expected_cache_control)
